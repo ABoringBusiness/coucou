@@ -290,7 +290,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var generalSection: some View {
         #if !APPSTORE
-        if HeyApexHost.isDesktopInstalled && !HeyApexHost.forceStandalone {
+        if HeyApexHost.isDesktopInstalled {
             GroupBox("HeyApex Desktop Bridge") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
@@ -302,10 +302,6 @@ struct SettingsView: View {
                              : "HeyApex Desktop installed · launch to sync live sessions")
                             .font(.system(size: 12.5, weight: .medium))
                     }
-                    Text("Dictation, Meeting Notetaker, and the bottom Vesper launcher are managed by HeyApex Desktop so shortcuts and audio never collide.")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Button("Open Workspace") {
                             HeyApexHost.openDesktop(deepLink: "heyapex://home")
@@ -318,23 +314,23 @@ struct SettingsView: View {
                 }
                 .padding(6)
             }
-        } else {
-            GroupBox(String(localized: "demo.groupbox.title")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(String(localized: "demo.description"))
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(demoEngine.isActive ? String(localized: "demo.stop") : String(localized: "demo.start")) {
-                        if demoEngine.isActive { DemoEngine.shared.stop() }
-                        else { DemoEngine.shared.start() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(6)
-            }
         }
         #endif
+
+        GroupBox(String(localized: "demo.groupbox.title")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "demo.description"))
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(demoEngine.isActive ? String(localized: "demo.stop") : String(localized: "demo.start")) {
+                    if demoEngine.isActive { DemoEngine.shared.stop() }
+                    else { DemoEngine.shared.start() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(6)
+        }
 
         GroupBox("Sound") {
             VStack(alignment: .leading, spacing: 10) {
