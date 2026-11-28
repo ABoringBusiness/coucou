@@ -45,6 +45,21 @@ enum HeyApexHost {
             nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main, using: handler)
         ]
     }
+
+    /// Opens or focuses HeyApex Desktop (`com.aboringbusiness.heyapex`) at a deep-link route.
+    static func openDesktop(deepLink: String = "heyapex://home") {
+        if let url = URL(string: deepLink) {
+            NSWorkspace.shared.open(url)
+        }
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: desktopBundleID).first {
+            app.activate(options: [.activateAllWindows])
+        } else if FileManager.default.fileExists(atPath: "/Applications/HeyApex.app") {
+            NSWorkspace.shared.openApplication(
+                at: URL(fileURLWithPath: "/Applications/HeyApex.app"),
+                configuration: NSWorkspace.OpenConfiguration()
+            )
+        }
+    }
 }
 
 /// The edge of the screen the pill lives on, centred on it.

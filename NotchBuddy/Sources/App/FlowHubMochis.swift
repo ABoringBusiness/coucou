@@ -308,11 +308,12 @@ struct HubHero<Trailing: View>: View {
         ZStack(alignment: .bottomTrailing) {
             HubHeroBackdrop(color: theme.color, light: light)
                 .allowsHitTesting(false)
-            HubMochiScene(cast: theme.cast, range: 0...1)
+            HubVesperHeroCrest(color: theme.color, compact: compact)
                 .id(page)
-                .frame(width: compact ? 280 : 340, height: compact ? 92 : 128)
-                .padding(.trailing, 18)
-                .padding(.bottom, 6)
+                .frame(width: compact ? 180 : 220, height: compact ? 92 : 128)
+                .padding(.trailing, 22)
+                .padding(.bottom, 10)
+                .allowsHitTesting(false)
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(title)
@@ -353,6 +354,48 @@ extension HubHero where Trailing == EmptyView {
         self.subtitle = subtitle
         self.compact = compact
         self.trailing = { EmptyView() }
+    }
+}
+
+private struct HubVesperHeroCrest: View {
+    let color: Color
+    let compact: Bool
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let cx = sz.width * 0.62
+            let cy = sz.height * 0.54
+            let rMax = min(sz.width, sz.height) * (compact ? 0.40 : 0.44)
+
+            for i in 0..<3 {
+                let frac = CGFloat(i) / 2.0
+                let r = rMax * (0.48 + frac * 0.52)
+                let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+                ctx.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(color.opacity(0.28 - Double(i) * 0.08)),
+                    style: StrokeStyle(lineWidth: 1.1)
+                )
+            }
+
+            var arc = Path()
+            arc.move(to: CGPoint(x: cx - rMax * 0.62, y: cy + rMax * 0.56))
+            arc.addQuadCurve(
+                to: CGPoint(x: cx + rMax * 0.54, y: cy - rMax * 0.52),
+                control: CGPoint(x: cx - rMax * 0.14, y: cy - rMax * 0.24)
+            )
+            ctx.stroke(
+                arc,
+                with: .color(Color(red: 0.898, green: 0.976, blue: 0.941).opacity(0.92)),
+                style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
+            )
+
+            let sparkCenter = CGPoint(x: cx + rMax * 0.54, y: cy - rMax * 0.52)
+            let glowRect = CGRect(x: sparkCenter.x - 8, y: sparkCenter.y - 8, width: 16, height: 16)
+            ctx.fill(Path(ellipseIn: glowRect), with: .color(color.opacity(0.26)))
+            let dotRect = CGRect(x: sparkCenter.x - 3.5, y: sparkCenter.y - 3.5, width: 7, height: 7)
+            ctx.fill(Path(ellipseIn: dotRect), with: .color(color))
+        }
     }
 }
 

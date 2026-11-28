@@ -169,7 +169,7 @@ extension HubPage {
     /// The line under the title of the notch's pages.
     static func notchSubtitle(_ page: HubPage) -> String? {
         switch page {
-        case .general:      return String(localized: "hub.notch.general")
+        case .general:      return "Notch presence, live agent telemetry, and ambient sound cues — synced with HeyApex Desktop."
         case .pills:        return String(localized: "hub.notch.pills")
         case .agents:       return String(localized: "hub.notch.agents")
         case .chat:         return String(localized: "hub.notch.chat")
@@ -183,7 +183,7 @@ extension HubPage {
 
 @MainActor
 final class HubRouter: ObservableObject {
-    @Published var page: HubPage = .dictation
+    @Published var page: HubPage = HeyApexHost.isDesktopInstalled ? .general : .dictation
 }
 
 /// Opens the Coucou Flow window: the history of the dictations, the Notetaker, the numbers, the
@@ -315,25 +315,48 @@ struct FlowHubView: View {
 private struct HubSidebar: View {
     @ObservedObject var router: HubRouter
     @ObservedObject private var flow = FlowDictation.shared
+    @State private var desktopRunning = HeyApexHost.isDesktopRunning
 
     var body: some View {
+        let unifiedWithDesktop = !HeyApexHost.forceStandalone && HeyApexHost.isDesktopInstalled
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 10) {
-                HubMochi(size: 26)
-                Text(verbatim: "HeyApex Eye")
-                    .font(.system(size: 17, weight: .bold))
+                HubVesperMark(size: 28)
+                Text(verbatim: "HeyApex")
+                    .font(.system(size: 16.5, weight: .semibold))
+                    .tracking(-0.3)
+                Text(verbatim: "Notch")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(HubTheme.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Pace.sunk))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Pace.line))
             }
             .padding(.horizontal, 8)
             .padding(.top, 25)
-            .padding(.bottom, 31)
+            .padding(.bottom, 26)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    HubSidebarHeader(text: "Flow")
-                    ForEach(HubPage.flowPages) { page in
-                        HubSidebarItem(page: page, selected: router.page == page) { router.page = page }
+                    if unifiedWithDesktop {
+                        HubSidebarHeader(text: "Workspace")
+                        HubDesktopLinkItem(title: "Home & Composer", symbol: "house") {
+                            HeyApexHost.openDesktop(deepLink: "heyapex://home")
+                        }
+                        HubDesktopLinkItem(title: "HUD & Voice Settings", symbol: "slider.horizontal.3") {
+                            HeyApexHost.openDesktop(deepLink: "heyapex://companion/settings")
+                        }
+                        HubDesktopLinkItem(title: "Contracts & LexLease", symbol: "doc.text") {
+                            HeyApexHost.openDesktop(deepLink: "heyapex://contracts/lexlease")
+                        }
+                    } else {
+                        HubSidebarHeader(text: "Flow")
+                        ForEach(HubPage.flowPages) { page in
+                            HubSidebarItem(page: page, selected: router.page == page) { router.page = page }
+                        }
                     }
-                    HubSidebarHeader(text: String(localized: "hub.section.notch"))
+                    HubSidebarHeader(text: "Notch Companion")
                         .padding(.top, 14)
                     ForEach(HubPage.notchPages) { page in
                         HubSidebarItem(page: page, selected: router.page == page) { router.page = page }
@@ -341,7 +364,7 @@ private struct HubSidebar: View {
                 }
             }
             .scrollIndicators(.never)
-            status
+            status(unifiedWithDesktop: unifiedWithDesktop)
                 .padding(.top, 8)
         }
         .padding(.horizontal, 12)
@@ -349,28 +372,121 @@ private struct HubSidebar: View {
         .frame(width: 228)
         .frame(maxHeight: .infinity)
         .background(HubTheme.sidebar)
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            desktopRunning = HeyApexHost.isDesktopRunning
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
+            desktopRunning = HeyApexHost.isDesktopRunning
+        }
     }
 
-    @ViewBuilder private var status: some View {
-        let ready = flow.isEnabled && flow.trusted
-        Button { router.page = .settings } label: {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(ready ? HubTheme.green : (flow.isEnabled ? HubTheme.hold : HubTheme.muted))
-                    .frame(width: 7, height: 7)
-                Text(ready ? String(format: String(localized: "hub.status-ready %@"), flow.key.label)
-                     : (flow.isEnabled ? String(localized: "hub.status-access") : String(localized: "hub.status-off")))
-                    .font(.system(size: 12))
-                    .foregroundColor(HubTheme.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
+    @ViewBuilder private func status(unifiedWithDesktop: Bool) -> some View {
+        if unifiedWithDesktop {
+            Button {
+                HeyApexHost.openDesktop(deepLink: "heyapex://companion/settings")
+            } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(desktopRunning ? HubTheme.green : HubTheme.muted)
+                        .frame(width: 7, height: 7)
+                    Text(desktopRunning ? "Synced · HeyApex Desktop" : "Launch HeyApex Desktop")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(HubTheme.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(HubTheme.muted)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
+                .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
-            .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
+            .buttonStyle(.plain)
+        } else {
+            let ready = flow.isEnabled && flow.trusted
+            Button { router.page = .settings } label: {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(ready ? HubTheme.green : (flow.isEnabled ? HubTheme.hold : HubTheme.muted))
+                        .frame(width: 7, height: 7)
+                    Text(ready ? String(format: String(localized: "hub.status-ready %@"), flow.key.label)
+                         : (flow.isEnabled ? String(localized: "hub.status-access") : String(localized: "hub.status-off")))
+                        .font(.system(size: 12))
+                        .foregroundColor(HubTheme.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
+                .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct HubDesktopLinkItem: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .frame(width: 20)
+                Text(title)
+                    .font(.system(size: 13.5))
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(HubTheme.muted)
+            }
+            .foregroundColor(hover ? HubTheme.text : HubTheme.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
+                .fill(hover ? Pace.raised : Color.clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
+
+/// Canonical Vesper launch-arc square badge shared with HeyApex Desktop & LexLease.
+struct HubVesperMark: View {
+    var size: CGFloat = 28
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let rect = CGRect(origin: .zero, size: sz)
+            let rr = RoundedRectangle(cornerRadius: sz.width * 0.27, style: .continuous)
+            ctx.fill(rr.path(in: rect), with: .color(Color(red: 0.043, green: 0.063, blue: 0.125)))
+            ctx.stroke(rr.path(in: rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(Color.white.opacity(0.14)), lineWidth: 1)
+
+            var arc = Path()
+            arc.move(to: CGPoint(x: sz.width * 0.24, y: sz.height * 0.74))
+            arc.addQuadCurve(
+                to: CGPoint(x: sz.width * 0.75, y: sz.height * 0.25),
+                control: CGPoint(x: sz.width * 0.42, y: sz.height * 0.36)
+            )
+            ctx.stroke(
+                arc,
+                with: .color(Color(red: 0.898, green: 0.976, blue: 0.941)),
+                style: StrokeStyle(lineWidth: max(1.8, sz.width * 0.075), lineCap: .round)
+            )
+
+            let dotR = max(2.0, sz.width * 0.085)
+            let dotCenter = CGPoint(x: sz.width * 0.75, y: sz.height * 0.25)
+            let dotRect = CGRect(x: dotCenter.x - dotR, y: dotCenter.y - dotR, width: dotR * 2, height: dotR * 2)
+            ctx.fill(Path(ellipseIn: dotRect), with: .color(Pace.mint))
+        }
+        .frame(width: size, height: size)
     }
 }
 

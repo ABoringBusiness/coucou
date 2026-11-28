@@ -378,6 +378,18 @@ final class HookServer: @unchecked Sendable {
             return
         }
 
+        if coucouKind == "open_settings" {
+            let section = payload["section"] as? String ?? "general"
+            #if !APPSTORE
+            Task { @MainActor in
+                FlowHubController.shared.show(HubPage.forSettings(section))
+            }
+            #endif
+            sendLine(fd: fd, text: #"{"ok":true}"#)
+            close(fd)
+            return
+        }
+
         // AskUserQuestion via --ask PreToolUse hook — hold fd open like PermissionRequest
         if coucouKind == "ask_user_question" {
             let toolInput = payload["tool_input"] as? [String: Any] ?? [:]

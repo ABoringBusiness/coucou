@@ -289,20 +289,52 @@ struct SettingsView: View {
     // MARK: - General section
 
     @ViewBuilder private var generalSection: some View {
-        GroupBox(String(localized: "demo.groupbox.title")) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "demo.description"))
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(demoEngine.isActive ? String(localized: "demo.stop") : String(localized: "demo.start")) {
-                    if demoEngine.isActive { DemoEngine.shared.stop() }
-                    else { DemoEngine.shared.start() }
+        #if !APPSTORE
+        if HeyApexHost.isDesktopInstalled && !HeyApexHost.forceStandalone {
+            GroupBox("HeyApex Desktop Bridge") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(HeyApexHost.isDesktopRunning ? Pace.mint : Pace.ink3)
+                            .frame(width: 7, height: 7)
+                        Text(HeyApexHost.isDesktopRunning
+                             ? "Connected to HeyApex Desktop over local socket (nb.sock)"
+                             : "HeyApex Desktop installed · launch to sync live sessions")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    Text("Dictation, Meeting Notetaker, and the bottom Vesper launcher are managed by HeyApex Desktop so shortcuts and audio never collide.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("Open Workspace") {
+                            HeyApexHost.openDesktop(deepLink: "heyapex://home")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("HUD & Voice Settings") {
+                            HeyApexHost.openDesktop(deepLink: "heyapex://companion/settings")
+                        }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
+                .padding(6)
             }
-            .padding(6)
+        } else {
+            GroupBox(String(localized: "demo.groupbox.title")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(String(localized: "demo.description"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(demoEngine.isActive ? String(localized: "demo.stop") : String(localized: "demo.start")) {
+                        if demoEngine.isActive { DemoEngine.shared.stop() }
+                        else { DemoEngine.shared.start() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(6)
+            }
         }
+        #endif
 
         GroupBox("Sound") {
             VStack(alignment: .leading, spacing: 10) {
@@ -389,12 +421,12 @@ struct SettingsView: View {
             }
         }
 
-        GroupBox(String(localized: "vitals.title")) {
+        GroupBox("System Telemetry") {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(String(localized: "vitals.toggle"), isOn: Binding(
+                Toggle("Show live Mac telemetry in the notch", isOn: Binding(
                     get: { MachineVitals.shared.enabled },
                     set: { MachineVitals.shared.enabled = $0 }))
-                Text("vitals.about")
+                Text("Reflects CPU load, thermal pressure, memory headroom, and battery state while visible on screen. Read locally; nothing leaves your Mac.")
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
