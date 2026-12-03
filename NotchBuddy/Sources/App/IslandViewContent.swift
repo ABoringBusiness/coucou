@@ -4297,7 +4297,7 @@ struct AgentPill: View {
                 .frame(height: rowHeight)
                 .background(
                     RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
-                        .fill(isHovered ? Pace.raised2 : Color.white.opacity(0.035))
+                        .fill(isHovered ? Pace.raised2 : Pace.raised)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
@@ -4342,7 +4342,7 @@ struct MusicPill: View {
                 .onTapGesture { onTap() }
 
             RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
-                .fill(isHovered ? Pace.raised2 : Color.white.opacity(0.035))
+                .fill(isHovered ? Pace.raised2 : Pace.raised)
                 .allowsHitTesting(false)
             RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
                 .stroke(isHovered ? Pace.lineCtrl : Pace.line, lineWidth: 1)
@@ -4659,7 +4659,7 @@ struct CardBackground<Content: View>: View {
         case .amber, .pink:  return Pace.hold.opacity(0.08)
         case .cyan:          return Pace.act.opacity(0.08)
         case .indigo:        return Pace.think.opacity(0.08)
-        case .soft:          return Color.white.opacity(0.04)
+        case .soft:          return Pace.raised
         case nil:            return Color.clear
         }
     }
@@ -4678,7 +4678,7 @@ struct CardBackground<Content: View>: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Pace.rIslandCard, style: .continuous)
-                .fill(wash == nil ? Color.white.opacity(0.032) : Pace.card)
+                .fill(Pace.card)
                 .overlay(
                     RadialGradient(
                         gradient: Gradient(stops: [

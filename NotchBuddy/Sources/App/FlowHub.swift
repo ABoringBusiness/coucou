@@ -83,50 +83,38 @@ enum HubPage: String, CaseIterable, Identifiable {
 /// `accent` orange was on every control at rest, which made it mean nothing;
 /// orange survives as `hold`, which is the one thing it was ever saying.
 enum HubTheme {
-    /// Pace --pace-ground. Not pure black: the island's near-black.
-    static let window = Pace.ground
-    static let sidebar = Pace.ground
-    /// The big card on the right, where the pages are. --pace-surface, opaque.
-    static let panel = Pace.bg
-    static let card = Pace.card
-    static let field = Pace.sunk
-    /// ONE hairline. --pace-line.
-    static let line = Pace.line
-    static let text = Pace.ink
-    static let body = Pace.body
-    static let secondary = Pace.ink2
-    static let muted = Pace.ink3
-    /// --pace-mint: ready · done · you beat something.
-    static let accent = Pace.mint
-    static let onAccent = Pace.onMint
-    static let green = Pace.mint
-    static let red = Pace.fail
+    static var window: Color { Pace.ground }
+    static var sidebar: Color { Pace.ground }
+    static var panel: Color { Pace.bg }
+    static var card: Color { Pace.card }
+    static var field: Color { Pace.sunk }
+    static var line: Color { Pace.line }
+    static var text: Color { Pace.ink }
+    static var body: Color { Pace.body }
+    static var secondary: Color { Pace.ink2 }
+    static var muted: Color { Pace.ink3 }
+    static var accent: Color { Pace.mint }
+    static var onAccent: Color { Pace.onMint }
+    static var green: Color { Pace.mint }
+    static var red: Color { Pace.fail }
 
-    /// The state tones. Every one of them is a pace.css tone, and a control at
-    /// rest wears none of them.
-    /// Recording · hot mic · the agent has your cursor.
-    static let live = Pace.live
-    /// The agent is acting.
-    static let act = Pace.act
-    /// Working on it.
-    static let think = Pace.think
-    /// Needs you — a decision only you can make.
-    static let hold = Pace.hold
-    /// It did not work.
-    static let fail = Pace.fail
+    static var live: Color { Pace.live }
+    static var act: Color { Pace.act }
+    static var think: Color { Pace.think }
+    static var hold: Color { Pace.hold }
+    static var fail: Color { Pace.fail }
 
-    /// Kodeo architectural radii.
-    static let r = Pace.r
-    static let rCtrl = Pace.rCtrl
-    static let rCard = Pace.rCard
+    static var r: CGFloat { Pace.r }
+    static var rCtrl: CGFloat { Pace.rCtrl }
+    static var rCard: CGFloat { Pace.rCard }
     static let rPill = Pace.rPill
 
-    /// One color per person in a call: you first, then the others. This is the
-    /// one place identity, not state, picks the colour, so the tones are the
-    /// pace set rather than a second palette.
-    static let speakers: [Color] = [Pace.act, Pace.mint, Pace.think, Pace.hold, Pace.live, Pace.mint2]
+    static var speakers: [Color] { [Pace.act, Pace.mint, Pace.think, Pace.hold, Pace.live, Pace.mint2] }
 
-    static func speaker(_ index: Int) -> Color { speakers[max(0, index) % speakers.count] }
+    static func speaker(_ index: Int) -> Color {
+        let current = speakers
+        return current[max(0, index) % current.count]
+    }
 }
 
 /// Every `GroupBox` in the window, reskinned in one place.
@@ -194,6 +182,12 @@ final class FlowHubController {
     let router = HubRouter()
     let windowState = HubWindowState()
     private var window: NSWindow?
+    private var themeObserverToken: NSObjectProtocol?
+
+    private func applyWindowAppearance(_ win: NSWindow) {
+        win.appearance = NSAppearance(named: Pace.isLight ? .aqua : .darkAqua)
+        win.backgroundColor = NSColor(Pace.ground)
+    }
 
     static let showInDockKey = "coucouShowInDock"
     static let openAtLaunchKey = "coucouOpenAtLaunch"
@@ -234,6 +228,7 @@ final class FlowHubController {
     func show(_ page: HubPage? = nil) {
         if let page { router.page = page }
         if let window {
+            applyWindowAppearance(window)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -244,8 +239,7 @@ final class FlowHubController {
         win.title = "HeyApex Eye"
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
-        win.appearance = NSAppearance(named: .darkAqua)
-        win.backgroundColor = NSColor(Pace.ground)
+        applyWindowAppearance(win)
         win.contentView = NSHostingView(rootView: FlowHubView(router: router, windowState: windowState))
         windowState.watch(win)
         win.contentMinSize = NSSize(width: 940, height: 600)
@@ -253,6 +247,19 @@ final class FlowHubController {
         win.setFrameAutosaveName("CoucouFlowWindow")
         if !win.setFrameUsingName("CoucouFlowWindow") { win.center() }
         window = win
+        if themeObserverToken == nil {
+            themeObserverToken = NotificationCenter.default.addObserver(
+                forName: .heyApexThemeDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if let active = self?.window {
+                        self?.applyWindowAppearance(active)
+                    }
+                }
+            }
+        }
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -261,11 +268,12 @@ final class FlowHubController {
 struct FlowHubView: View {
     @ObservedObject var router: HubRouter
     @ObservedObject var windowState: HubWindowState
+    @ObservedObject private var themeObserver = PaceThemeObserver.shared
 
     var body: some View {
+        let _ = themeObserver.revision
         HStack(spacing: 0) {
             HubSidebar(router: router)
-            // The pages sit in one big card, like Wispr Flow's window.
             page
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(
@@ -280,7 +288,7 @@ struct FlowHubView: View {
         }
         .background(HubTheme.window)
         .foregroundColor(HubTheme.text)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(Pace.isLight ? .light : .dark)
         .tint(HubTheme.accent)
         .groupBoxStyle(PaceGroupBoxStyle())
         .environment(\.hubVisible, windowState.visible)

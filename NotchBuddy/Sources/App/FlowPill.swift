@@ -176,6 +176,7 @@ private extension Array {
 /// call's notes ready) grow above it, with a button to act.
 struct FlowPillView: View {
     @ObservedObject var model: FlowPillModel
+    @ObservedObject private var themeObserver = PaceThemeObserver.shared
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
@@ -205,6 +206,7 @@ struct FlowPillView: View {
     private var vertical: Bool { model.edge != .bottom }
 
     var body: some View {
+        let _ = themeObserver.revision
         let size = FlowPillController.size(for: model.edge)
         Group {
             switch model.edge {

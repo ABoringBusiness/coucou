@@ -185,19 +185,18 @@ enum HeyApexEyeGlyph {
         rootCtx.fill(
             housingPath,
             with: .linearGradient(
-                Gradient(colors: [Pace.card, Color(hex: "#121615")]),
+                Gradient(colors: [Pace.card, Pace.sunk]),
                 startPoint: CGPoint(x: -hw * 0.5, y: -hh),
                 endPoint: CGPoint(x: hw * 0.5, y: hh)
             )
         )
 
-        // Top specular rim sheen inside housing
         var sheenCtx = rootCtx
         sheenCtx.clip(to: housingPath)
         sheenCtx.fill(
             housingPath,
             with: .linearGradient(
-                Gradient(colors: [Color.white.opacity(0.085), Color.clear]),
+                Gradient(colors: [Color.white.opacity(Pace.isLight ? 0.42 : 0.085), Color.clear]),
                 startPoint: CGPoint(x: 0, y: -hh),
                 endPoint: CGPoint(x: 0, y: 0)
             )
@@ -356,7 +355,7 @@ enum HeyApexEyeGlyph {
                 width: hl1R * 2,
                 height: hl1R * 2
             )
-            irisCtx.fill(Path(ellipseIn: hl1Rect), with: .color(Pace.ink))
+            irisCtx.fill(Path(ellipseIn: hl1Rect), with: .color(Color.white.opacity(0.95)))
 
             if R >= 8 {
                 let hl2R = max(0.5, irisR * 0.095)

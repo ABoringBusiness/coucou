@@ -378,6 +378,15 @@ final class HookServer: @unchecked Sendable {
             return
         }
 
+        if coucouKind == "sync_theme" {
+            Task { @MainActor in
+                _ = Pace.applyPayload(payload, persist: true)
+            }
+            sendLine(fd: fd, text: #"{"ok":true}"#)
+            close(fd)
+            return
+        }
+
         if coucouKind == "open_settings" {
             let section = payload["section"] as? String ?? "general"
             #if !APPSTORE

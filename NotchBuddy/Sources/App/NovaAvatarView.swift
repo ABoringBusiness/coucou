@@ -69,11 +69,7 @@ struct NovaAvatarView: View {
     private func palette() -> (top: (Double, Double, Double), mid: (Double, Double, Double), bottom: (Double, Double, Double)) {
         switch tone {
         case .normal:
-            return (
-                top: (0.08, 0.94, 0.52),
-                mid: (0.12, 0.82, 0.96),
-                bottom: (0.24, 0.18, 0.96)
-            )
+            return Pace.orbPaletteRGB
         case .approval:
             return (
                 top: (1.00, 0.84, 0.28),

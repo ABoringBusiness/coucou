@@ -21,9 +21,8 @@ struct SpotifyPill: View {
                 .contentShape(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous))
                 .onTapGesture { onTap() }
 
-            // Visual fills (Pace obsidian surface)
             RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
-                .fill(isHovered ? Pace.raised2 : Color.white.opacity(0.035))
+                .fill(isHovered ? Pace.raised2 : Pace.raised)
                 .allowsHitTesting(false)
             RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
                 .stroke(isHovered ? Pace.lineCtrl : Pace.line, lineWidth: 1)

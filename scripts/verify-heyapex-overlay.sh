@@ -89,6 +89,7 @@ pass "Zero stock Coucou/Mochi animations or UI strings (Vesper ignition + portal
 
 # 6. Fast Swift contract unit tests
 CONTRACT_TESTS=(
+  "scripts/test-pace-theme-sync.sh"
   "scripts/test-pill-colors.sh"
   "scripts/test-plan-gauge.sh"
   "scripts/test-approval-queue.sh"

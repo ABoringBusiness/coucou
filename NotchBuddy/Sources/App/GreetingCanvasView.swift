@@ -80,7 +80,7 @@ struct GreetingCanvasView: View {
                     if stageAlpha > 0.005 {
                         var stageCtx = ctx
                         stageCtx.opacity = stageAlpha
-                        stageCtx.fill(cardPath, with: .color(Color.white.opacity(0.032)))
+                        stageCtx.fill(cardPath, with: .color(Pace.card))
                         stageCtx.stroke(cardPath, with: .color(Pace.line), lineWidth: 1)
 
                         // Subtle bottom mint ambient wash during ignition

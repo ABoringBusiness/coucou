@@ -23,6 +23,7 @@ struct IslandRootView: View {
 struct IslandContainer: View {
     @ObservedObject var state: AppState
     @ObservedObject private var demoEngine = DemoEngine.shared
+    @ObservedObject private var themeObserver = PaceThemeObserver.shared
     @State private var islandWidth:  CGFloat = IslandConst.notchWidth
     @State private var islandHeight: CGFloat = IslandConst.notchHeight
     @State private var cornerRadius: CGFloat = IslandConst.roundedCorner
@@ -52,12 +53,18 @@ struct IslandContainer: View {
             && (state.view == .upload || state.view == .uploading || state.view == .choose)
 
         let greetingActive = state.mode == .expanded && state.view == .greeting
+        let _ = themeObserver.revision
+        let useThemeSurface = state.mode == .expanded || (!state.hasNotch && Pace.isLight)
 
         return ZStack(alignment: .topLeading) {
-            // Pure hardware notch black so the top seamlessly merges into MacBook camera housing
             IslandShape(width: islandWidth, height: islandHeight,
                         cornerRadius: cornerRadius, topRadius: islandTopRadius)
-                .fill(Pace.notchBlack)
+                .fill(useThemeSurface ? Pace.surface : Pace.notchBlack)
+                .shadow(
+                    color: .black.opacity(state.mode == .expanded ? (Pace.isLight ? 0.14 : 0.42) : 0),
+                    radius: state.mode == .expanded ? 18 : 0,
+                    y: state.mode == .expanded ? 6 : 0
+                )
 
             // Content
             if state.mode == .expanded {
@@ -138,6 +145,7 @@ struct IslandContainer: View {
             .animation(.easeInOut(duration: 0.25), value: state.mode == .compact)
         }
         .frame(width: islandWidth, height: islandHeight, alignment: .topLeading)
+        .preferredColorScheme(useThemeSurface && Pace.isLight ? .light : .dark)
         .onChange(of: state.mode) { oldMode, newMode in
             let shrinking = modeOrder(newMode) < modeOrder(oldMode)
             let anim = shrinking ? closeEase : openSpring
