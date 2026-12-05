@@ -423,7 +423,7 @@ struct FlowPillView: View {
     private var activeLength: CGFloat {
         switch look {
         case .resting:   return Self.restingLength
-        case .toolbar:   return vertical ? 248 : 286
+        case .toolbar:   return vertical ? 276 : 296
         case .note:      return vertical ? 122 : (model.noteHours ? 148 : 132)
         case .handsFree: return vertical ? 156 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: true)
         case .live:      return vertical ? 128 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: false)
@@ -550,7 +550,7 @@ struct FlowPillView: View {
                 ) { triggerRailAction("launch:sessions") }
 
                 HeyApexRailIconButton(
-                    symbol: "square.split.3x1",
+                    symbol: "rectangle.split.3x1",
                     tip: "Board  ⌥B",
                     badge: hudSync.counts.board,
                     badgeWarn: false,
@@ -579,6 +579,7 @@ struct FlowPillView: View {
                     model: model
                 ) { triggerRailAction("launch:dispatch") }
             }
+            .frame(width: vertical ? nil : 116, height: vertical ? 112 : nil, alignment: vertical ? .bottom : .trailing)
 
             railSeparator
 
@@ -652,6 +653,7 @@ struct FlowPillView: View {
                     model: model
                 ) { triggerRailAction("launch:settings") }
             }
+            .frame(width: vertical ? nil : 116, height: vertical ? 112 : nil, alignment: vertical ? .top : .leading)
         }
         .padding(vertical ? .vertical : .horizontal, 6)
         .fixedSize()
