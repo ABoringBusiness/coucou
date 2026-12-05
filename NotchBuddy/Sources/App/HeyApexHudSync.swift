@@ -1,5 +1,7 @@
 #if !APPSTORE
 import AppKit
+import ApplicationServices
+import AVFoundation
 import Combine
 import Foundation
 
@@ -37,6 +39,13 @@ enum HeyApexPillPolarity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+struct HeyApexAppPermSnapshot: Equatable, Sendable {
+    var microphone: Bool? = nil
+    var accessibility: Bool? = nil
+    var inputMonitoring: Bool? = nil
+    var screen: Bool? = nil
+}
+
 struct HeyApexRailCounts: Equatable, Sendable {
     var sessions: Int = 0
     var board: Int = 0
@@ -44,6 +53,150 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var restCount: Int = 0
     var restNeedsAttention: Bool = false
     var orcaHeadline: String? = nil
+    var desktopPerms = HeyApexAppPermSnapshot()
+}
+
+/// Live macOS TCC inspector + stale-grant repair for HeyApex Eye (`ai.heyapex.eye`),
+/// paired with bridged permission telemetry from HeyApex Desktop (`com.aboringbusiness.heyapex`).
+@MainActor
+final class HeyApexPermissionsDoctor: ObservableObject {
+    static let shared = HeyApexPermissionsDoctor()
+
+    enum GrantStatus: Equatable {
+        case granted
+        case notDetermined
+        case denied
+
+        var isGranted: Bool { self == .granted }
+
+        var badgeText: String {
+            switch self {
+            case .granted:       return "Granted"
+            case .notDetermined: return "Not set"
+            case .denied:        return "Needs access"
+            }
+        }
+    }
+
+    @Published private(set) var microphone: GrantStatus = .notDetermined
+    @Published private(set) var accessibility: GrantStatus = .notDetermined
+    @Published private(set) var inputMonitoring: GrantStatus = .notDetermined
+    @Published private(set) var screenRecording: GrantStatus = .notDetermined
+
+    private var pollTask: Task<Void, Never>?
+
+    private init() {
+        refresh()
+    }
+
+    func refresh() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            microphone = .granted
+        case .notDetermined:
+            microphone = .notDetermined
+        case .denied, .restricted:
+            microphone = .denied
+        @unknown default:
+            microphone = .notDetermined
+        }
+
+        accessibility = AXIsProcessTrusted() ? .granted : .denied
+        inputMonitoring = CGPreflightListenEventAccess() ? .granted : .denied
+        screenRecording = CGPreflightScreenCaptureAccess() ? .granted : .denied
+    }
+
+    /// Global modifier-key monitoring (`NSEvent.addGlobalMonitorForEvents` for `.flagsChanged`)
+    /// works when either Accessibility OR Input Monitoring is granted; auto-pasting (`⌘V`) requires Accessibility.
+    var canWatchGlobalOptionKey: Bool {
+        accessibility.isGranted || inputMonitoring.isGranted
+    }
+
+    var canDictateAndPaste: Bool {
+        microphone.isGranted && accessibility.isGranted
+    }
+
+    func startPolling() {
+        guard pollTask == nil else { return }
+        refresh()
+        pollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard let self, !Task.isCancelled else { return }
+                let prevAX = self.accessibility
+                let prevIM = self.inputMonitoring
+                self.refresh()
+                if self.accessibility != prevAX || self.inputMonitoring != prevIM {
+                    FlowDictation.shared.recheckTrust()
+                }
+            }
+        }
+    }
+
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    func requestMicrophone() {
+        if microphone == .notDetermined {
+            Task { @MainActor in
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                self.refresh()
+                FlowDictation.shared.pill.syncActiveMarker()
+            }
+        } else {
+            openPrivacyPane("Privacy_Microphone")
+        }
+    }
+
+    func requestAccessibility(resetStaleFirst: Bool = false) {
+        if resetStaleFirst, let bundleID = Bundle.main.bundleIdentifier {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            proc.arguments = ["reset", "Accessibility", bundleID]
+            try? proc.run()
+            proc.waitUntilExit()
+        }
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        let ok = AXIsProcessTrustedWithOptions(opts)
+        refresh()
+        if !ok {
+            openPrivacyPane("Privacy_Accessibility")
+        }
+        FlowDictation.shared.recheckTrust()
+    }
+
+    func requestInputMonitoring() {
+        let ok = CGRequestListenEventAccess()
+        refresh()
+        if !ok {
+            openPrivacyPane("Privacy_ListenEvent")
+        }
+        FlowDictation.shared.recheckTrust()
+    }
+
+    func requestScreenRecording() {
+        let ok = CGRequestScreenCaptureAccess()
+        refresh()
+        if !ok {
+            openPrivacyPane("Privacy_ScreenCapture")
+        }
+    }
+
+    func openPrivacyPane(_ anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openDesktopPermissionsPanel() {
+        if !HeyApexHudSync.sendRailAction("launch:settings") {
+            HeyApexHost.openDesktop(deepLink: "heyapex://home")
+        } else {
+            HeyApexHost.openDesktop(deepLink: "heyapex://home")
+        }
+    }
 }
 
 @MainActor
@@ -51,6 +204,7 @@ final class HeyApexHudSync: ObservableObject {
     static let shared = HeyApexHudSync()
 
     static let polarityDefaultsKey = "heyApexPillPolarity"
+    static let explicitKeyChoiceDefaultsKey = "heyApexExplicitFlowKeyChosen"
 
     @Published var polarity: HeyApexPillPolarity = {
         if let saved = HeyApexPillPolarity.normalize(UserDefaults.standard.string(forKey: HeyApexHudSync.polarityDefaultsKey)) {
@@ -98,7 +252,8 @@ final class HeyApexHudSync: ObservableObject {
     }
 
     func activateSync() {
-        reloadHudSettings(applyHotkeyIfChanged: false)
+        let hasExplicitEyeChoice = UserDefaults.standard.bool(forKey: Self.explicitKeyChoiceDefaultsKey)
+        reloadHudSettings(applyHotkeyIfChanged: !hasExplicitEyeChoice)
         reloadPillBridge()
         startWatching()
     }
@@ -168,11 +323,12 @@ final class HeyApexHudSync: ObservableObject {
                 .filter { !$0.isEmpty }
         }
 
-        if let rawHold = json["voiceHold"] as? String, rawHold != lastSyncedVoiceHold {
+        if let rawHold = json["voiceHold"] as? String {
+            let changed = (rawHold != lastSyncedVoiceHold)
             lastSyncedVoiceHold = rawHold
-            if applyHotkeyIfChanged || UserDefaults.standard.object(forKey: FlowDictation.keyKey) == nil {
+            if (applyHotkeyIfChanged && changed) || !UserDefaults.standard.bool(forKey: Self.explicitKeyChoiceDefaultsKey) {
                 if let mapped = Self.mapHudHoldKey(rawHold), FlowDictation.shared.key != mapped {
-                    FlowDictation.shared.key = mapped
+                    FlowDictation.shared.syncKeyFromDesktop(mapped)
                 }
             }
         }
@@ -201,6 +357,14 @@ final class HeyApexHudSync: ObservableObject {
             nextCounts.restNeedsAttention = (tone == "needs")
         }
         nextCounts.orcaHeadline = (json["orcaHeadline"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let perms = json["permissions"] as? [String: Any] {
+            nextCounts.desktopPerms = HeyApexAppPermSnapshot(
+                microphone: perms["microphone"] as? Bool,
+                accessibility: perms["accessibility"] as? Bool,
+                inputMonitoring: perms["inputMonitoring"] as? Bool,
+                screen: perms["screen"] as? Bool
+            )
+        }
         if nextCounts != counts {
             counts = nextCounts
         }
@@ -208,11 +372,18 @@ final class HeyApexHudSync: ObservableObject {
 
     static func mapHudHoldKey(_ raw: String) -> FlowKey? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
-        case "rightAlt", "alt": return .rightOption
-        case "fn": return .fn
-        case "rightMeta": return .rightCommand
-        case "rightCtrl": return .rightControl
-        default: return nil
+        case "option", "alt", "leftOption", "leftAlt":
+            return .option
+        case "rightOption", "rightAlt":
+            return .rightOption
+        case "fn", "globe":
+            return .fn
+        case "rightMeta", "rightCommand", "command", "meta":
+            return .rightCommand
+        case "rightCtrl", "rightControl", "control", "ctrl":
+            return .rightControl
+        default:
+            return nil
         }
     }
 
@@ -240,12 +411,25 @@ final class HeyApexHudSync: ObservableObject {
         }
         let dir = url.deletingLastPathComponent()
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let micOK = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        let axOK = AXIsProcessTrusted()
+        let imOK = CGPreflightListenEventAccess()
+        let screenOK = CGPreflightScreenCaptureAccess()
         let payload: [String: Any] = [
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "bundleId": "ai.heyapex.eye",
             "edge": edge.rawValue,
             "key": key.rawValue,
             "polarity": polarity.rawValue,
+            "trusted": axOK,
+            "canWatchKeys": axOK || imOK,
+            "micGranted": micOK,
+            "permissions": [
+                "microphone": micOK,
+                "accessibility": axOK,
+                "inputMonitoring": imOK,
+                "screen": screenOK
+            ],
             "updatedAtMs": Int64(Date().timeIntervalSince1970 * 1000)
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return }

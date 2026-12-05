@@ -66,8 +66,8 @@ struct HubHomePage: View {
                 .buttonStyle(.plain)
             }
         } content: {
-            if !flow.isEnabled || !flow.trusted {
-                HubSetupCard()
+            if !flow.isEnabled || !HeyApexPermissionsDoctor.shared.canDictateAndPaste {
+                HubSetupCard(router: router)
             }
 
             telemetryBlade
@@ -241,7 +241,7 @@ struct HubHomePage: View {
                             flow.key = k
                         }
                     } label: {
-                        Text(k == .fn ? "Fn / Globe" : "Right \(k.symbol)")
+                        Text(k.label)
                             .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                             .foregroundColor(selected ? HubTheme.onAccent : HubTheme.secondary)
                             .padding(.horizontal, 12)
@@ -451,37 +451,121 @@ private struct HubLedgerRow: View {
 }
 
 struct HubSetupCard: View {
+    var router: HubRouter? = nil
     @ObservedObject private var flow = FlowDictation.shared
+    @ObservedObject private var doctor = HeyApexPermissionsDoctor.shared
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: flow.isEnabled ? "lock.shield" : "mic.badge.plus")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(HubTheme.hold)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(flow.isEnabled ? String(localized: "hub.setup-access-title") : String(localized: "hub.setup-title"))
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(HubTheme.text)
-                Text(flow.isEnabled ? String(localized: "flow.accessibility")
-                     : String(format: String(localized: "hub.setup %@"), flow.key.label))
-                    .font(.system(size: 12.5))
-                    .foregroundColor(HubTheme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: flow.isEnabled ? "lock.shield.fill" : "mic.badge.plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(HubTheme.hold)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(!flow.isEnabled ? "Enable Dictation" : "Finish HeyApex Eye Permissions")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(HubTheme.text)
+                    Text(!flow.isEnabled
+                         ? "Turn on dictation to hold \(flow.key.label) anywhere on your Mac."
+                         : "HeyApex Eye (ai.heyapex.eye) needs Microphone + Accessibility to hear \(flow.key.label) and paste into other apps.")
+                        .font(.system(size: 12))
+                        .foregroundColor(HubTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if !flow.isEnabled {
+                    Button("Turn On") { flow.isEnabled = true }
+                        .buttonStyle(HubButtonStyle(primary: true))
+                } else {
+                    if let router {
+                        Button("All App Permissions") { router.page = .settings }
+                            .buttonStyle(HubButtonStyle())
+                    }
+                }
             }
-            Spacer(minLength: 8)
+
             if flow.isEnabled {
-                Button(String(localized: "flow.accessibility-open")) { flow.openAccessibilitySettings() }
-                    .buttonStyle(HubButtonStyle(primary: true))
-            } else {
-                Button(String(localized: "hub.setup-enable")) { flow.isEnabled = true }
-                    .buttonStyle(HubButtonStyle(primary: true))
+                HStack(spacing: 10) {
+                    quickPermChip(
+                        title: "Microphone",
+                        granted: doctor.microphone.isGranted,
+                        actionTitle: "Allow"
+                    ) {
+                        doctor.requestMicrophone()
+                    }
+                    quickPermChip(
+                        title: "Accessibility",
+                        granted: doctor.accessibility.isGranted,
+                        actionTitle: "Enable",
+                        secondaryTitle: "Fix Stale",
+                        secondaryAction: { doctor.requestAccessibility(resetStaleFirst: true) }
+                    ) {
+                        doctor.requestAccessibility(resetStaleFirst: false)
+                    }
+                    quickPermChip(
+                        title: "Input Monitoring",
+                        granted: doctor.inputMonitoring.isGranted,
+                        actionTitle: "Enable"
+                    ) {
+                        doctor.requestInputMonitoring()
+                    }
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(HubTheme.card))
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(HubTheme.line, lineWidth: 0.65))
-        .onAppear { flow.recheckTrust() }
+        .onAppear {
+            doctor.startPolling()
+            flow.recheckTrust()
+        }
+        .onDisappear {
+            doctor.stopPolling()
+        }
+    }
+
+    private func quickPermChip(
+        title: String,
+        granted: Bool,
+        actionTitle: String,
+        secondaryTitle: String? = nil,
+        secondaryAction: (() -> Void)? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(granted ? HubTheme.green : HubTheme.hold)
+                .frame(width: 6.5, height: 6.5)
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(HubTheme.text)
+            Spacer(minLength: 4)
+            if granted {
+                Text("Granted")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(HubTheme.green)
+            } else {
+                if let secondaryTitle, let secondaryAction {
+                    Button(secondaryTitle, action: secondaryAction)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(HubTheme.secondary)
+                        .buttonStyle(.plain)
+                }
+                Button(actionTitle, action: action)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(HubTheme.onAccent)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(Capsule().fill(HubTheme.accent))
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(HubTheme.window.opacity(0.65)))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(HubTheme.line, lineWidth: 0.5))
     }
 }
 #endif

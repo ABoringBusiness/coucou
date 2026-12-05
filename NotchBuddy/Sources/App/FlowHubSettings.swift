@@ -107,21 +107,8 @@ struct HubSettingsPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HubLabel(String(localized: "hub.settings.permission"))
-            HubCard {
-                if flow.trusted {
-                    Label(String(localized: "flow.access-ok"), systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundColor(HubTheme.green)
-                } else {
-                    Text("flow.accessibility")
-                        .font(.system(size: 13))
-                        .foregroundColor(HubTheme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(String(localized: "flow.accessibility-open")) { flow.openAccessibilitySettings() }
-                        .buttonStyle(HubButtonStyle(primary: true))
-                }
-            }
+            HubLabel("Permissions · HeyApex Eye & HeyApex Desktop")
+            HubDualAppPermissionsSection()
 
             HubLabel(String(localized: "hub.settings.recognition"))
             HubCard {
@@ -324,6 +311,172 @@ private struct HubEngineRow<Trailing: View>: View {
             .buttonStyle(.plain)
             trailing()
         }
+    }
+}
+
+struct HubDualAppPermissionsSection: View {
+    @ObservedObject private var doctor = HeyApexPermissionsDoctor.shared
+    @ObservedObject private var hudSync = HeyApexHudSync.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // App 1: HeyApex Eye (ai.heyapex.eye)
+            HubCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("HeyApex Eye.app  ·  ai.heyapex.eye")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(HubTheme.text)
+                        Text("Owns Top Notch, Bottom Pill, Hold-Option Dictation & Local ANE Whisper")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(HubTheme.secondary)
+                    }
+                    Spacer()
+                    Button("Refresh") {
+                        doctor.refresh()
+                        FlowDictation.shared.recheckTrust()
+                    }
+                    .buttonStyle(HubButtonStyle())
+                }
+
+                HubDivider()
+
+                permRow(
+                    title: "Microphone",
+                    subtitle: "Required for Option-hold dictation & voice notes",
+                    granted: doctor.microphone.isGranted,
+                    statusText: doctor.microphone.badgeText,
+                    primaryLabel: doctor.microphone == .denied ? "Open Settings" : "Allow",
+                    primaryAction: { doctor.requestMicrophone() }
+                )
+
+                HubDivider()
+
+                permRow(
+                    title: "Accessibility",
+                    subtitle: "Required to detect global Option hold in other apps & paste dictated text (⌘V)",
+                    granted: doctor.accessibility.isGranted,
+                    statusText: doctor.accessibility.badgeText,
+                    secondaryLabel: "Reset & Fix Stale",
+                    secondaryAction: { doctor.requestAccessibility(resetStaleFirst: true) },
+                    primaryLabel: "Enable",
+                    primaryAction: { doctor.requestAccessibility(resetStaleFirst: false) }
+                )
+
+                HubDivider()
+
+                permRow(
+                    title: "Input Monitoring",
+                    subtitle: "Global modifier-key fallback on macOS Sonoma/Sequoia",
+                    granted: doctor.inputMonitoring.isGranted,
+                    statusText: doctor.inputMonitoring.badgeText,
+                    primaryLabel: "Enable",
+                    primaryAction: { doctor.requestInputMonitoring() }
+                )
+
+                HubDivider()
+
+                permRow(
+                    title: "Screen & System Audio",
+                    subtitle: "Optional — standalone call audio capture when Desktop is closed",
+                    granted: doctor.screenRecording.isGranted,
+                    statusText: doctor.screenRecording.badgeText,
+                    primaryLabel: "Enable",
+                    primaryAction: { doctor.requestScreenRecording() }
+                )
+            }
+
+            // App 2: HeyApex Desktop (com.aboringbusiness.heyapex)
+            HubCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("HeyApex.app  ·  com.aboringbusiness.heyapex")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(HubTheme.text)
+                            Circle()
+                                .fill(HeyApexHost.isDesktopRunning ? HubTheme.green : HubTheme.muted)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text("Owns HUD Studio, Screen Ask Snapshots, Team Notetaker & Computer Control")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(HubTheme.secondary)
+                    }
+                    Spacer()
+                    Button("Open Desktop Permissions") {
+                        doctor.openDesktopPermissionsPanel()
+                    }
+                    .buttonStyle(HubButtonStyle(primary: true))
+                }
+
+                if HeyApexHost.isDesktopRunning,
+                   hudSync.counts.desktopPerms.microphone != nil || hudSync.counts.desktopPerms.accessibility != nil {
+                    HubDivider()
+                    HStack(spacing: 12) {
+                        desktopPill("Microphone", ok: hudSync.counts.desktopPerms.microphone)
+                        desktopPill("Accessibility", ok: hudSync.counts.desktopPerms.accessibility)
+                        desktopPill("Input Monitoring", ok: hudSync.counts.desktopPerms.inputMonitoring)
+                        desktopPill("Screen Recording", ok: hudSync.counts.desktopPerms.screen)
+                    }
+                }
+            }
+        }
+        .onAppear { doctor.startPolling() }
+        .onDisappear { doctor.stopPolling() }
+    }
+
+    private func permRow(
+        title: String,
+        subtitle: String,
+        granted: Bool,
+        statusText: String,
+        secondaryLabel: String? = nil,
+        secondaryAction: (() -> Void)? = nil,
+        primaryLabel: String,
+        primaryAction: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(granted ? HubTheme.green : HubTheme.hold)
+                .frame(width: 7, height: 7)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(HubTheme.text)
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(HubTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if granted {
+                Text(statusText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(HubTheme.green)
+            } else {
+                if let secondaryLabel, let secondaryAction {
+                    Button(secondaryLabel, action: secondaryAction)
+                        .buttonStyle(HubButtonStyle())
+                }
+                Button(primaryLabel, action: primaryAction)
+                    .buttonStyle(HubButtonStyle(primary: true))
+            }
+        }
+    }
+
+    private func desktopPill(_ label: String, ok: Bool?) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(ok == true ? HubTheme.green : (ok == false ? HubTheme.hold : HubTheme.muted))
+                .frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(HubTheme.text)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+        .background(Capsule().fill(HubTheme.window.opacity(0.7)))
+        .overlay(Capsule().strokeBorder(HubTheme.line, lineWidth: 0.5))
     }
 }
 #endif

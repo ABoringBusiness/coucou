@@ -5,12 +5,13 @@ import Carbon
 
 /// The key that you hold to dictate.
 enum FlowKey: String, CaseIterable, Identifiable {
-    case rightOption, rightCommand, rightControl, fn
+    case option, rightOption, rightCommand, rightControl, fn
 
     var id: String { rawValue }
 
     var keyCode: UInt16 {
         switch self {
+        case .option:       return UInt16(kVK_Option)
         case .rightOption:  return UInt16(kVK_RightOption)
         case .rightCommand: return UInt16(kVK_RightCommand)
         case .rightControl: return UInt16(kVK_RightControl)
@@ -18,31 +19,43 @@ enum FlowKey: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Whether this very key is down, from a flagsChanged event's flags. The device-dependent bits
-    /// tell the right key from the left one, so holding the left ⌥ never keeps the right one "down".
+    func matchesKeyCode(_ code: UInt16) -> Bool {
+        switch self {
+        case .option:
+            return code == UInt16(kVK_Option) || code == UInt16(kVK_RightOption)
+        default:
+            return code == keyCode
+        }
+    }
+
     func isDown(_ flags: NSEvent.ModifierFlags) -> Bool {
         let raw = flags.rawValue
         switch self {
-        case .rightOption:  return raw & 0x0000_0040 != 0   // NX_DEVICERALTKEYMASK
-        case .rightCommand: return raw & 0x0000_0010 != 0   // NX_DEVICERCMDKEYMASK
-        case .rightControl: return raw & 0x0000_2000 != 0   // NX_DEVICERCTLKEYMASK
+        case .option:
+            return flags.contains(.option) || (raw & 0x0000_0060 != 0)
+        case .rightOption:  return raw & 0x0000_0040 != 0
+        case .rightCommand: return raw & 0x0000_0010 != 0
+        case .rightControl: return raw & 0x0000_2000 != 0
         case .fn:           return flags.contains(.function)
         }
     }
 
     var symbol: String {
         switch self {
-        case .rightOption:  return "⌥"
-        case .rightCommand: return "⌘"
-        case .rightControl: return "⌃"
-        case .fn:           return "fn"
+        case .option, .rightOption: return "⌥"
+        case .rightCommand:         return "⌘"
+        case .rightControl:         return "⌃"
+        case .fn:                   return "fn"
         }
     }
 
     var label: String {
         switch self {
-        case .fn: return String(localized: "flow.key-fn")
-        default:  return String(format: String(localized: "flow.key-right %@"), symbol)
+        case .option:       return "Option ⌥"
+        case .rightOption:  return "Right ⌥"
+        case .rightCommand: return "Right ⌘"
+        case .rightControl: return "Right ⌃"
+        case .fn:           return "Fn / Globe"
         }
     }
 }
@@ -75,15 +88,26 @@ final class FlowDictation: ObservableObject {
             refresh()
         }
     }
-    @Published var key: FlowKey = FlowKey(rawValue: UserDefaults.standard.string(forKey: FlowDictation.keyKey) ?? "") ?? .rightOption {
+    private var suppressExplicitKeySave = false
+
+    @Published var key: FlowKey = FlowKey(rawValue: UserDefaults.standard.string(forKey: FlowDictation.keyKey) ?? "") ?? .option {
         didSet {
             UserDefaults.standard.set(key.rawValue, forKey: Self.keyKey)
+            if !suppressExplicitKeySave {
+                UserDefaults.standard.set(true, forKey: HeyApexHudSync.explicitKeyChoiceDefaultsKey)
+            }
             pill.model.keyLabel = key.label
             pill.model.keySymbol = key.symbol
             pill.model.keyRaw = key.rawValue
             pill.syncActiveMarker()
             cancelAll()
         }
+    }
+
+    func syncKeyFromDesktop(_ next: FlowKey) {
+        suppressExplicitKeySave = true
+        key = next
+        suppressExplicitKeySave = false
     }
     /// Where the pill lives: centred along the bottom, or on the left or right edge.
     @Published var pillEdge: FlowPillEdge = FlowPillEdge(rawValue: UserDefaults.standard.string(forKey: "flowPillEdge") ?? "") ?? .bottom {
@@ -144,8 +168,22 @@ final class FlowDictation: ObservableObject {
     /// At launch: listens for the key if Flow dictation is on.
     func start() {
         HeyApexHudSync.shared.activateSync()
+        HeyApexPermissionsDoctor.shared.refresh()
         refresh()
         guard isEnabled, !HeyApexHost.managesBottomPill else { return }
+        if !AXIsProcessTrusted() && !CGPreflightListenEventAccess() {
+            pill.announce(
+                FlowAnnouncement(
+                    symbol: "lock.shield.fill",
+                    tint: "#FFB020",
+                    text: "Allow Accessibility for HeyApex Eye so holding ⌥ dictates anywhere.",
+                    action: "Enable"
+                ),
+                for: 14
+            ) {
+                HeyApexPermissionsDoctor.shared.requestAccessibility(resetStaleFirst: false)
+            }
+        }
         if FlowStore.shared.engine == .apexWhisper && ApexSttDaemon.isAvailable {
             ApexSttDaemon.shared.preload()
         } else if FlowStore.shared.engine == .parakeet {
@@ -175,6 +213,8 @@ final class FlowDictation: ObservableObject {
     /// Once it is there, the monitors are reinstalled so the global one starts getting Esc and the other keys.
     func recheckTrust() {
         let now = AXIsProcessTrusted()
+        HeyApexPermissionsDoctor.shared.refresh()
+        pill.syncActiveMarker()
         guard now != trusted else { return }
         trusted = now
         guard isEnabled, !HeyApexHost.managesBottomPill else { return }
@@ -221,6 +261,8 @@ final class FlowDictation: ObservableObject {
                 guard let self, self.isEnabled, !HeyApexHost.managesBottomPill else { return }
                 if AXIsProcessTrusted() {
                     self.trusted = true
+                    HeyApexPermissionsDoctor.shared.refresh()
+                    self.pill.syncActiveMarker()
                     self.removeMonitors()
                     self.installMonitors()
                     return
@@ -252,7 +294,7 @@ final class FlowDictation: ObservableObject {
             if keyCode == UInt16(kVK_Escape) { apply(logic.escape()) }
             else if logic.phase == .idle, Self.isPasteAgain(characters: characters, flags: flags) { pasteAgain() }
             else { apply(logic.otherKey()) }
-        case .flagsChanged where keyCode == key.keyCode:
+        case .flagsChanged where key.matchesKeyCode(keyCode):
             apply(key.isDown(flags) ? logic.keyDown(at: now) : logic.keyUp(at: now))
         default:
             break

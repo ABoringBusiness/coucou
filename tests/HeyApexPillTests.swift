@@ -69,11 +69,15 @@ struct HeyApexPillTests {
         check(pillSrc.contains("static let unifiedRadius: CGFloat = 22"), "FlowPill enforces single 22pt continuous radius")
         check(pillSrc.contains("static let restingLength: CGFloat = 40"), "FlowPill enforces 60% compact 40pt resting width")
         check(pillSrc.contains("static let restingThickness: CGFloat = 22"), "FlowPill enforces 22pt resting height (not 8pt thin line)")
-        check(pillSrc.contains("static let liveThickness: CGFloat = 32"), "FlowPill enforces 32pt compact dictation height")
+        check(pillSrc.contains("static let railThickness: CGFloat = 26"), "FlowPill enforces Electron 26pt open-rail height")
+        check(pillSrc.contains("static let liveThickness: CGFloat = 34"), "FlowPill enforces Electron 34pt dictation height")
+        check(!pillSrc.contains(".clipShape(shape)"), "FlowPill never applies fixed-width clipShape that chops outer icons or badges")
         check(pillSrc.contains("HeyApexGlassBackdrop"), "FlowPill uses native NSVisualEffectView smoked glass")
-        check(pillSrc.contains("HeyApexVesperMarkView"), "FlowPill renders Vesper fluid torus mark")
-        check(pillSrc.contains("LaserSilkWaveView"), "FlowPill renders sub-pixel LaserSilkWaveView")
-        check(pillSrc.contains("railSlidingLens"), "FlowPill uses VisionOS matchedGeometryEffect sliding lens")
+        check(pillSrc.contains("drawVesperFluidTorus"), "FlowPill renders exact 5-ring Vesper fluid torus from vesper-canvas.js")
+        check(pillSrc.contains("ElectronRailIconView"), "FlowPill renders exact 9 vector glyphs from open-rail.js")
+        check(pillSrc.contains("electronOpenRail"), "FlowPill renders symmetrical left/center-mark/right Electron open-rail")
+        check(pillSrc.contains("ElectronDictateBarsView"), "FlowPill renders symmetrical flanking acoustic bars in dictation")
+        check(pillSrc.contains("LaserSilkWaveView"), "FlowPill keeps LaserSilkWaveView available for Studio Telemetry Blade")
         check(!pillSrc.contains("FlowMochiView"), "Stock Coucou Mochi removed from FlowPill")
         check(pillSrc.contains("preferElectronPill && isDesktopRunning"), "HeyApex Eye owns bottom pill by default even when Desktop runs")
 
@@ -85,6 +89,14 @@ struct HeyApexPillTests {
         let infoPlist = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Resources/Info.plist"), encoding: .utf8)
         check(infoPlist.contains("<string>HeyApex Eye</string>"), "Info.plist sets CFBundleName/DisplayName to HeyApex Eye")
         check(!infoPlist.contains("<string>Coucou</string>"), "Info.plist removes Coucou bundle display name")
+
+        let dictationSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowDictation.swift"), encoding: .utf8)
+        check(dictationSrc.contains("case option, rightOption"), "FlowKey supports unified Option (Left + Right) alongside Right Option")
+        check(dictationSrc.contains("code == UInt16(kVK_Option) || code == UInt16(kVK_RightOption)"), "FlowKey.option matches both Left and Right Option keycodes")
+
+        let syncSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/HeyApexHudSync.swift"), encoding: .utf8)
+        check(syncSrc.contains("case \"option\", \"alt\""), "HeyApexHudSync maps hud-settings.json voiceHold=option to .option")
+        check(syncSrc.contains("HeyApexPermissionsDoctor"), "HeyApexPermissionsDoctor provides live dual-app TCC inspection and stale-grant reset")
 
         print("✓ HeyApexPillTests passed")
     }
