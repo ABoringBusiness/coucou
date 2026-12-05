@@ -134,8 +134,8 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleName: Coucou
-        CFBundleDisplayName: Coucou
+        CFBundleName: HeyApex Eye
+        CFBundleDisplayName: HeyApex Eye
         CFBundleIdentifier: ai.heyapex.eye
         CFBundleVersion: "16"
         CFBundleShortVersionString: "0.4.0"
@@ -143,12 +143,12 @@ targets:
         LSUIElement: YES
         NSHighResolutionCapable: YES
         NSSupportsAutomaticGraphicsSwitching: YES
-        NSAppleEventsUsageDescription: "Pour sauter au terminal, envoyer des mails et piloter Musique et Spotify."
-        NSMicrophoneUsageDescription: "Coucou uses the microphone when you dictate, and to note your calls when you ask it to."
-        NSAudioCaptureUsageDescription: "Coucou records what your Mac plays only while you note a call, to write down what the other people say."
-        NSSpeechRecognitionUsageDescription: "Coucou turns your voice into the text of a chat message."
-        NSAccessibilityUsageDescription: "Pour lire le titre de la fenêtre active et l'attacher comme contexte."
-        NSContactsUsageDescription: "Coucou looks up an email address when you ask it, by voice, to prepare an email."
+        NSAppleEventsUsageDescription: "HeyApex Eye uses Automation to jump to your active terminal, compose drafts, and control media playback."
+        NSMicrophoneUsageDescription: "HeyApex Eye uses the microphone locally when you hold your dictation key or record a meeting note."
+        NSAudioCaptureUsageDescription: "HeyApex Eye records system audio only while you note a meeting, entirely on your Mac."
+        NSSpeechRecognitionUsageDescription: "HeyApex Eye transcribes your voice on-device when you dictate."
+        NSAccessibilityUsageDescription: "HeyApex Eye uses Accessibility to detect your dictation hold key and paste dictated text into your active app."
+        NSContactsUsageDescription: "HeyApex Eye looks up a contact email address only when you ask to prepare a message."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleLocalizations:

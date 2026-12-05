@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Coucou</string>
+	<string>HeyApex Eye</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -26,7 +26,7 @@
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>Coucou</string>
+	<string>HeyApex Eye</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,24 +36,24 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>Pour lire le titre de la fenêtre active et l'attacher comme contexte.</string>
+	<string>HeyApex Eye uses Accessibility to detect your dictation hold key and paste dictated text into your active app.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Pour sauter au terminal, envoyer des mails et piloter Musique et Spotify.</string>
+	<string>HeyApex Eye uses Automation to jump to your active terminal, compose drafts, and control media playback.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Coucou records what your Mac plays only while you note a call, to write down what the other people say.</string>
+	<string>HeyApex Eye records system audio only while you note a meeting, entirely on your Mac.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Coucou looks up an email address when you ask it, by voice, to prepare an email.</string>
+	<string>HeyApex Eye looks up a contact email address only when you ask to prepare a message.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Coucou uses the microphone when you dictate, and to note your calls when you ask it to.</string>
+	<string>HeyApex Eye uses the microphone locally when you hold your dictation key or record a meeting note.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Coucou turns your voice into the text of a chat message.</string>
+	<string>HeyApex Eye transcribes your voice on-device when you dictate.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 </dict>

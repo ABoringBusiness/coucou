@@ -34,20 +34,20 @@ enum HubPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general:      return String(localized: "General")
-        case .pills:        return String(localized: "Active pills")
-        case .agents:       return String(localized: "Agents")
-        case .chat:         return String(localized: "Chat")
-        case .integrations: return String(localized: "Integrations")
-        case .voice:        return String(localized: "Voice")
-        case .shortcuts:    return String(localized: "Shortcuts")
-        case .dictation:  return String(localized: "hub.page.dictation")
-        case .notes:      return String(localized: "hub.page.notes")
-        case .insights:   return String(localized: "hub.page.insights")
-        case .dictionary: return String(localized: "hub.page.dictionary")
-        case .snippets:   return String(localized: "hub.page.snippets")
-        case .styles:     return String(localized: "hub.page.styles")
-        case .settings:   return String(localized: "hub.page.settings")
+        case .dictation:    return "Overview"
+        case .notes:        return "Meetings"
+        case .insights:     return "Insights"
+        case .dictionary:   return "Vocabulary"
+        case .snippets:     return "Snippets"
+        case .styles:       return "Tone"
+        case .settings:     return "Dictation"
+        case .agents:       return "Sessions"
+        case .pills:        return "Modules"
+        case .chat:         return "Quick Ask"
+        case .integrations: return "Integrations"
+        case .voice:        return "Voice & Wake"
+        case .shortcuts:    return "Shortcuts"
+        case .general:      return "Preferences"
         }
     }
 
@@ -83,33 +83,57 @@ enum HubPage: String, CaseIterable, Identifiable {
 /// `accent` orange was on every control at rest, which made it mean nothing;
 /// orange survives as `hold`, which is the one thing it was ever saying.
 enum HubTheme {
-    static var window: Color { Pace.ground }
-    static var sidebar: Color { Pace.ground }
-    static var panel: Color { Pace.bg }
-    static var card: Color { Pace.card }
-    static var field: Color { Pace.sunk }
-    static var line: Color { Pace.line }
-    static var text: Color { Pace.ink }
-    static var body: Color { Pace.body }
-    static var secondary: Color { Pace.ink2 }
-    static var muted: Color { Pace.ink3 }
-    static var accent: Color { Pace.mint }
-    static var onAccent: Color { Pace.onMint }
-    static var green: Color { Pace.mint }
-    static var red: Color { Pace.fail }
+    static let darkCanvasKey = "heyApexStudioDarkCanvas"
 
-    static var live: Color { Pace.live }
-    static var act: Color { Pace.act }
-    static var think: Color { Pace.think }
-    static var hold: Color { Pace.hold }
-    static var fail: Color { Pace.fail }
+    static var isDarkCanvas: Bool {
+        if UserDefaults.standard.object(forKey: darkCanvasKey) != nil {
+            return UserDefaults.standard.bool(forKey: darkCanvasKey)
+        }
+        return false // Editorial #F2F3F5 stone paper default
+    }
 
-    static var r: CGFloat { Pace.r }
-    static var rCtrl: CGFloat { Pace.rCtrl }
-    static var rCard: CGFloat { Pace.rCard }
+    static var window: Color {
+        isDarkCanvas ? Color(red: 8 / 255, green: 9 / 255, blue: 12 / 255) : Color(red: 242 / 255, green: 243 / 255, blue: 245 / 255)
+    }
+    static var sidebar: Color { window }
+    static var panel: Color { window }
+    static var card: Color {
+        isDarkCanvas ? Color(red: 17 / 255, green: 19 / 255, blue: 25 / 255) : Color.white
+    }
+    static var field: Color {
+        isDarkCanvas ? Color(red: 22 / 255, green: 25 / 255, blue: 32 / 255) : Color.white
+    }
+    static var line: Color {
+        isDarkCanvas ? Color.white.opacity(0.085) : Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255).opacity(0.09)
+    }
+    static var text: Color {
+        isDarkCanvas ? Color(red: 242 / 255, green: 244 / 255, blue: 247 / 255) : Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255)
+    }
+    static var body: Color { text }
+    static var secondary: Color {
+        isDarkCanvas ? Color(red: 138 / 255, green: 146 / 255, blue: 158 / 255) : Color(red: 90 / 255, green: 96 / 255, blue: 104 / 255)
+    }
+    static var muted: Color {
+        isDarkCanvas ? Color(red: 85 / 255, green: 92 / 255, blue: 104 / 255) : Color(red: 140 / 255, green: 147 / 255, blue: 157 / 255)
+    }
+    static var obsidian: Color { Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) }
+    static var accent: Color { isDarkCanvas ? Color.white : obsidian }
+    static var onAccent: Color { isDarkCanvas ? obsidian : Color.white }
+    static var green: Color { Color(red: 22 / 255, green: 163 / 255, blue: 74 / 255) }
+    static var red: Color { Color(red: 220 / 255, green: 38 / 255, blue: 38 / 255) }
+
+    static var live: Color { Color(red: 255 / 255, green: 51 / 255, blue: 75 / 255) }
+    static var act: Color { Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255) }
+    static var think: Color { Color(red: 129 / 255, green: 140 / 255, blue: 248 / 255) }
+    static var hold: Color { Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255) }
+    static var fail: Color { Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255) }
+
+    static let r: CGFloat = 6
+    static let rCtrl: CGFloat = 999
+    static let rCard: CGFloat = 14
     static let rPill = Pace.rPill
 
-    static var speakers: [Color] { [Pace.act, Pace.mint, Pace.think, Pace.hold, Pace.live, Pace.mint2] }
+    static var speakers: [Color] { [act, green, think, hold, live] }
 
     static func speaker(_ index: Int) -> Color {
         let current = speakers
@@ -185,8 +209,8 @@ final class FlowHubController {
     private var themeObserverToken: NSObjectProtocol?
 
     private func applyWindowAppearance(_ win: NSWindow) {
-        win.appearance = NSAppearance(named: Pace.isLight ? .aqua : .darkAqua)
-        win.backgroundColor = NSColor(Pace.ground)
+        win.appearance = NSAppearance(named: HubTheme.isDarkCanvas ? .darkAqua : .aqua)
+        win.backgroundColor = NSColor(HubTheme.window)
     }
 
     static let showInDockKey = "coucouShowInDock"
@@ -269,30 +293,26 @@ struct FlowHubView: View {
     @ObservedObject var router: HubRouter
     @ObservedObject var windowState: HubWindowState
     @ObservedObject private var themeObserver = PaceThemeObserver.shared
+    @AppStorage(HubTheme.darkCanvasKey) private var darkCanvas = false
 
     var body: some View {
         let _ = themeObserver.revision
+        let _ = darkCanvas
         HStack(spacing: 0) {
-            HubSidebar(router: router)
+            HubSidebar(router: router, darkCanvas: $darkCanvas)
             page
+                .id("\(router.page.rawValue)-\(darkCanvas)")
+                .transition(.opacity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(
-                    RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous)
-                        .fill(HubTheme.panel)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous).strokeBorder(Pace.line))
-                .padding(.top, 10)
-                .padding(.bottom, 10)
-                .padding(.trailing, 10)
         }
         .background(HubTheme.window)
         .foregroundColor(HubTheme.text)
-        .preferredColorScheme(Pace.isLight ? .light : .dark)
+        .preferredColorScheme(darkCanvas ? .dark : .light)
         .tint(HubTheme.accent)
         .groupBoxStyle(PaceGroupBoxStyle())
         .environment(\.hubVisible, windowState.visible)
         .environment(\.hubPage, router.page)
+        .animation(.easeOut(duration: 0.18), value: router.page)
     }
 
     @ViewBuilder private var page: some View {
@@ -322,69 +342,82 @@ struct FlowHubView: View {
 
 private struct HubSidebar: View {
     @ObservedObject var router: HubRouter
+    @Binding var darkCanvas: Bool
     @ObservedObject private var flow = FlowDictation.shared
     @State private var desktopRunning = HeyApexHost.isDesktopRunning
 
+    private static let voicePages: [HubPage] = [.dictation, .notes, .insights, .dictionary, .snippets, .styles, .settings]
+    private static let agentPages: [HubPage] = [.agents, .chat, .pills]
+    private static let surfacePages: [HubPage] = [.voice, .integrations, .shortcuts, .general]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 10) {
-                HubVesperMark(size: 26)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                HeyApexVesperMarkView(animated: true, size: 17)
                 Text(verbatim: "HeyApex Eye")
-                    .font(.system(size: 16.5, weight: .semibold))
-                    .tracking(-0.25)
+                    .font(.system(size: 14, weight: .semibold))
+                    .tracking(-0.3)
+                    .foregroundColor(HubTheme.text)
                     .lineLimit(1)
+                Spacer(minLength: 0)
+                Button {
+                    darkCanvas.toggle()
+                } label: {
+                    Image(systemName: darkCanvas ? "sun.max" : "moon")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(HubTheme.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(HubTheme.line))
+                }
+                .buttonStyle(.plain)
+                .help(darkCanvas ? "Switch to Light Stone Canvas" : "Switch to Dark Obsidian Canvas")
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 25)
-            .padding(.bottom, 26)
+            .padding(.top, 36)
+            .padding(.bottom, 24)
+            .padding(.horizontal, 6)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    HubSidebarHeader(text: "Flow")
-                    ForEach(HubPage.flowPages) { page in
-                        HubSidebarItem(page: page, selected: router.page == page) { router.page = page }
-                    }
-                    HubSidebarHeader(text: String(localized: "hub.section.notch"))
-                        .padding(.top, 14)
-                    ForEach(HubPage.notchPages) { page in
-                        HubSidebarItem(page: page, selected: router.page == page) { router.page = page }
-                    }
+                VStack(alignment: .leading, spacing: 18) {
+                    spineGroup("VOICE", pages: Self.voicePages)
+                    spineGroup("AGENTS", pages: Self.agentPages)
+                    spineGroup("SURFACE", pages: Self.surfacePages)
                 }
+                .padding(.horizontal, 6)
             }
             .scrollIndicators(.never)
 
-            VStack(spacing: 6) {
+            Spacer(minLength: 8)
+
+            VStack(alignment: .leading, spacing: 8) {
                 if HeyApexHost.isDesktopInstalled {
                     Button {
                         HeyApexHost.openDesktop(deepLink: "heyapex://home")
                     } label: {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             Circle()
                                 .fill(desktopRunning ? HubTheme.green : HubTheme.muted)
-                                .frame(width: 6.5, height: 6.5)
-                            Text(desktopRunning ? "HeyApex connected" : "Open HeyApex")
-                                .font(.system(size: 12, weight: .medium))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(desktopRunning ? "Desktop synced" : "Open HeyApex")
+                                .font(.system(size: 11.5, weight: .medium))
                                 .foregroundColor(HubTheme.secondary)
-                                .lineLimit(1)
                             Spacer(minLength: 0)
                             Image(systemName: "arrow.up.right")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundColor(HubTheme.muted)
                         }
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
-                        .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
+                        .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
                 }
                 status
             }
-            .padding(.top, 8)
+            .padding(.horizontal, 6)
+            .padding(.top, 10)
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 14)
-        .frame(width: 228)
+        .padding(.leading, 22)
+        .padding(.trailing, 14)
+        .padding(.bottom, 18)
+        .frame(width: 204)
         .frame(maxHeight: .infinity)
         .background(HubTheme.sidebar)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
@@ -395,23 +428,33 @@ private struct HubSidebar: View {
         }
     }
 
+    private func spineGroup(_ header: String, pages: [HubPage]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(header)
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.9)
+                .foregroundColor(HubTheme.muted)
+                .padding(.bottom, 2)
+            ForEach(pages) { p in
+                HubSidebarItem(page: p, selected: router.page == p) { router.page = p }
+            }
+        }
+    }
+
     @ViewBuilder private var status: some View {
         let ready = flow.isEnabled && flow.trusted
         Button { router.page = .settings } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Circle()
                     .fill(ready ? HubTheme.green : (flow.isEnabled ? HubTheme.hold : HubTheme.muted))
-                    .frame(width: 7, height: 7)
-                Text(ready ? String(format: String(localized: "hub.status-ready %@"), flow.key.label)
-                     : (flow.isEnabled ? String(localized: "hub.status-access") : String(localized: "hub.status-off")))
-                    .font(.system(size: 12))
+                    .frame(width: 5.5, height: 5.5)
+                Text(ready ? "Ready · \(flow.key.label)" : (flow.isEnabled ? "Grant Accessibility" : "Dictation paused"))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(HubTheme.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
-            .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
+            .padding(.vertical, 3)
         }
         .buttonStyle(.plain)
     }
@@ -470,19 +513,18 @@ private struct HubSidebarItem: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: page.symbol)
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 20)
+            HStack(spacing: 9) {
+                Capsule()
+                    .fill(selected ? HubTheme.green : HubTheme.line)
+                    .frame(width: selected ? 15 : 9, height: 1.5)
+                    .animation(.spring(response: 0.24, dampingFraction: 0.82), value: selected)
                 Text(page.title)
-                    .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .tracking(-0.1)
                 Spacer(minLength: 0)
             }
-            .foregroundColor(selected ? HubTheme.text : HubTheme.secondary)
-            .padding(.horizontal, 10)
-            .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
-                .fill(selected ? Pace.raised2 : (hover ? Pace.raised : Color.clear)))
+            .foregroundColor(selected ? HubTheme.text : (hover ? HubTheme.text : HubTheme.secondary))
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -517,10 +559,10 @@ struct HubPageScaffold<Trailing: View, Content: View>: View {
                 HubHero(page: page, title: title, subtitle: subtitle, trailing: trailing)
                 content()
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 24)
-            .padding(.bottom, 28)
-            .frame(maxWidth: 1100, alignment: .leading)
+            .padding(.horizontal, 34)
+            .padding(.top, 36)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 960, alignment: .leading)
         }
         .scrollIndicators(.automatic)
     }

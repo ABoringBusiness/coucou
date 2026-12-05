@@ -72,8 +72,19 @@ struct HeyApexPillTests {
         check(pillSrc.contains("static let liveThickness: CGFloat = 32"), "FlowPill enforces 32pt compact dictation height")
         check(pillSrc.contains("HeyApexGlassBackdrop"), "FlowPill uses native NSVisualEffectView smoked glass")
         check(pillSrc.contains("HeyApexVesperMarkView"), "FlowPill renders Vesper fluid torus mark")
+        check(pillSrc.contains("LaserSilkWaveView"), "FlowPill renders sub-pixel LaserSilkWaveView")
+        check(pillSrc.contains("railSlidingLens"), "FlowPill uses VisionOS matchedGeometryEffect sliding lens")
         check(!pillSrc.contains("FlowMochiView"), "Stock Coucou Mochi removed from FlowPill")
         check(pillSrc.contains("preferElectronPill && isDesktopRunning"), "HeyApex Eye owns bottom pill by default even when Desktop runs")
+
+        let hubHomeSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowHubHome.swift"), encoding: .utf8)
+        check(hubHomeSrc.contains("telemetryBlade"), "FlowHubHome renders sleek horizontal Obsidian Telemetry Blade")
+        check(hubHomeSrc.contains("slimTriggerStrip"), "FlowHubHome renders slim sliding trigger strip")
+        check(hubHomeSrc.contains("flushStreamLedger"), "FlowHubHome renders flush chronological stream ledger")
+
+        let infoPlist = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Resources/Info.plist"), encoding: .utf8)
+        check(infoPlist.contains("<string>HeyApex Eye</string>"), "Info.plist sets CFBundleName/DisplayName to HeyApex Eye")
+        check(!infoPlist.contains("<string>Coucou</string>"), "Info.plist removes Coucou bundle display name")
 
         print("✓ HeyApexPillTests passed")
     }

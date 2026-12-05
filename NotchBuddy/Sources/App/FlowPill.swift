@@ -4,8 +4,6 @@ import Combine
 import SwiftUI
 
 /// Coordinates HeyApex Eye (`ai.heyapex.eye`) with HeyApex Desktop (`com.aboringbusiness.heyapex`).
-/// By default HeyApex Eye owns the bottom-center smoked-glass pill and Rust `apex-stt` dictation;
-/// Electron yields its pill BrowserWindow when `flow-pill.active` + `nb.sock` are live.
 @MainActor
 enum HeyApexHost {
     nonisolated static let desktopBundleID = "com.aboringbusiness.heyapex"
@@ -24,7 +22,6 @@ enum HeyApexHost {
         !NSRunningApplication.runningApplications(withBundleIdentifier: desktopBundleID).isEmpty
     }
 
-    /// True only when the user explicitly opts into Electron owning the bottom pill and Desktop is running.
     static var managesBottomPill: Bool {
         !forceStandalone && preferElectronPill && isDesktopRunning
     }
@@ -110,6 +107,7 @@ final class FlowPillModel: ObservableObject {
     @Published var keySymbol = "⌥"
     @Published var keyRaw = "rightOption"
     @Published var liveTranscript = ""
+    @Published var targetAppName: String? = nil
     @Published var edge: FlowPillEdge = .bottom
     @Published var noteHours = false
 
@@ -134,7 +132,7 @@ final class FlowLevelSmoother {
         for i in values.indices {
             let goal: Double
             if thinking {
-                goal = 0.14 + 0.28 * max(0, sin(t * 7.2 - Double(i) * 0.72))
+                goal = 0.14 + 0.26 * max(0, sin(t * 7.2 - Double(i) * 0.72))
             } else {
                 let level = Double(target?[safe: i] ?? 0)
                 goal = level * (0.86 + 0.14 * sin(t * 11 + Double(i) * 1.7))
@@ -155,7 +153,7 @@ private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
-// MARK: - Native Smoked Frosted Glass Material
+// MARK: - Native Liquid Quartz Backdrop
 
 struct HeyApexGlassBackdrop: NSViewRepresentable {
     let isLight: Bool
@@ -183,88 +181,149 @@ struct HeyApexGlassBackdrop: NSViewRepresentable {
     }
 }
 
-// MARK: - Exact HeyApex Vesper Fluid Torus Mark (Ported 1:1 from vesper-canvas.js)
+// MARK: - Jewel-Precision 3D Vesper Core + Orbital Filament
 
 struct HeyApexVesperMarkView: View {
     var animated: Bool
     var size: CGFloat = 15
+    var approvalTone: Bool = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animated)) { timeline in
-            Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
-                let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
-                Self.drawTorus(context: &context, size: canvasSize, t: t)
+        ZStack {
+            NovaAvatarView(
+                energy: animated ? 0.85 : 0,
+                bodyScale: 0.90,
+                tone: approvalTone ? .approval : .normal,
+                fpsCap: 60,
+                paused: !animated
+            )
+            .frame(width: size, height: size)
+
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animated)) { timeline in
+                Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
+                    let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
+                    Self.drawOrbitalRing(context: &context, size: canvasSize, t: t, approval: approvalTone)
+                }
             }
+            .frame(width: size, height: size)
         }
         .frame(width: size, height: size)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    static func drawTorus(context: inout GraphicsContext, size: CGSize, t: Double) {
-        let w = size.width
-        let h = size.height
-        let cx = w * 0.5
-        let cy = h * 0.5
-        let maxR = min(w, h) * 0.45
+    static func drawOrbitalRing(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool) {
+        let cx = size.width * 0.5
+        let cy = size.height * 0.5
+        let maxR = min(size.width, size.height) * 0.45
         guard maxR > 1 else { return }
 
-        let gradient = Gradient(stops: [
-            .init(color: Color(red: 20 / 255, green: 241 / 255, blue: 120 / 255).opacity(0.95), location: 0.0),
-            .init(color: Color(red: 34 / 255, green: 230 / 255, blue: 255 / 255).opacity(0.92), location: 0.52),
-            .init(color: Color(red: 79 / 255, green: 70 / 255, blue: 229 / 255).opacity(0.95), location: 1.0)
-        ])
+        let stops: [Gradient.Stop] = approval
+            ? [
+                .init(color: Color(red: 253 / 255, green: 224 / 255, blue: 71 / 255).opacity(0.92), location: 0.0),
+                .init(color: Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255).opacity(0.92), location: 1.0)
+            ]
+            : [
+                .init(color: Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.92), location: 0.0),
+                .init(color: Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.90), location: 0.55),
+                .init(color: Color(red: 129 / 255, green: 140 / 255, blue: 248 / 255).opacity(0.92), location: 1.0)
+            ]
         let shading = GraphicsContext.Shading.linearGradient(
-            gradient,
-            startPoint: CGPoint(x: cx, y: cy - maxR),
-            endPoint: CGPoint(x: cx, y: cy + maxR)
+            Gradient(stops: stops),
+            startPoint: CGPoint(x: cx - maxR, y: cy - maxR),
+            endPoint: CGPoint(x: cx + maxR, y: cy + maxR)
         )
-
-        let rings = 5
-        let lineWidth = max(1.25, maxR * 0.16)
-        for b in 0..<rings {
-            let frac = Double(b) / Double(rings - 1)
-            let baseFrac = 0.46 + frac * 0.38
-            let phase = Double(b) * 0.78
+        let lw = max(0.95, maxR * 0.13)
+        for ring in 0..<2 {
             var path = Path()
-            for s in 0...48 {
-                let ang = (Double(s) / 48.0) * Double.pi * 2.0
-                let w1 = sin(ang * 3.0 + t * 1.35 + phase) * 0.52
-                let w2 = cos(ang * 5.0 - t * 0.98 - phase * 0.7) * 0.32
-                let r = Double(maxR) * baseFrac * (1.0 + (w1 + w2) * 0.125)
+            for s in 0...44 {
+                let ang = (Double(s) / 44.0) * Double.pi * 2.0
+                let w = sin(ang * 3.0 + t * 1.5 + Double(ring) * 1.4) * 0.065
+                let r = Double(maxR) * (0.82 + Double(ring) * 0.14) * (1.0 + w)
                 let pt = CGPoint(x: cx + CGFloat(cos(ang) * r), y: cy + CGFloat(sin(ang) * r))
                 if s == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
             }
             path.closeSubpath()
-            var ringCtx = context
-            ringCtx.opacity = 0.36 + sin(frac * Double.pi) * 0.54
-            ringCtx.stroke(
-                path,
-                with: shading,
-                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-            )
+            var c = context
+            c.opacity = ring == 0 ? 0.72 : 0.42
+            c.stroke(path, with: shading, style: StrokeStyle(lineWidth: lw, lineCap: .round))
         }
     }
 }
 
-// MARK: - HeyApex Signature Bottom Pill View
+// MARK: - Sub-Pixel Laser-Silk Multi-Harmonic Voice Thread (Shared by Pill & Studio Blade)
+
+struct LaserSilkWaveView: View {
+    var bands: FlowAudioBands? = nil
+    var active: Bool = true
+    var thinking: Bool = false
+    var isLight: Bool = false
+    var width: CGFloat = 48
+    var height: CGFloat = 16
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { timeline in
+            Canvas(opaque: false, rendersAsynchronously: false) { context, size in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let rawLevels = bands?.levels ?? []
+                let meanEnergy: Double = {
+                    if thinking {
+                        return 0.34 + 0.16 * sin(t * 5.2)
+                    }
+                    if rawLevels.isEmpty {
+                        return 0.24 + 0.18 * max(0, sin(t * 2.4) * cos(t * 1.1))
+                    }
+                    let sum = rawLevels.reduce(Float(0), +)
+                    return min(1.0, max(0.14, Double(sum) / Double(max(1, rawLevels.count)) * 1.35))
+                }()
+
+                let mid = size.height * 0.5
+                let threads: [(freq: Double, speed: Double, amp: Double, alpha: Double, color: Color, lw: CGFloat)] = [
+                    (2.2, 4.4, 0.38, 0.38, Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255), 1.15),
+                    (3.1, -3.6, 0.42, 0.64, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255), 1.25),
+                    (1.8, 5.8, 0.46, 0.96, isLight ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255) : Color.white, 1.35)
+                ]
+
+                let steps = max(24, Int(size.width / 2))
+                for th in threads {
+                    var path = Path()
+                    for i in 0...steps {
+                        let u = Double(i) / Double(steps)
+                        let env = pow(sin(u * Double.pi), 1.6)
+                        let y = mid + CGFloat(sin(u * Double.pi * 2.0 * th.freq + t * th.speed) * Double(size.height) * th.amp * env * meanEnergy)
+                        let pt = CGPoint(x: CGFloat(u) * size.width, y: y)
+                        if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                    }
+                    var sub = context
+                    sub.opacity = th.alpha
+                    sub.stroke(path, with: .color(th.color), style: StrokeStyle(lineWidth: th.lw, lineCap: .round))
+                }
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Razor-Sleek Liquid Quartz Bottom Pill
 
 struct FlowPillView: View {
     @ObservedObject var model: FlowPillModel
     @ObservedObject private var themeObserver = PaceThemeObserver.shared
     @ObservedObject private var hudSync = HeyApexHudSync.shared
+    @Namespace private var railLensNS
+    @State private var hoveredRailID: String = "dictate"
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
     /// Single unified 22pt continuous radius across every pill state and card.
     static let unifiedRadius: CGFloat = 22
-    /// 60%-scale compact HeyApex geometry matching Electron's redesigned bottom pill.
     static let restingLength: CGFloat = 40
     static let restingThickness: CGFloat = 22
-    static let railThickness: CGFloat = 26
+    static let railThickness: CGFloat = 28
     static let liveThickness: CGFloat = 32
-    static let liveMinWidth: CGFloat = 120
-    static let liveMaxWidth: CGFloat = 300
+    static let liveMinWidth: CGFloat = 118
+    static let liveMaxWidth: CGFloat = 310
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -284,30 +343,37 @@ struct FlowPillView: View {
     private var open: Bool { look != .resting }
     private var vertical: Bool { model.edge != .bottom }
     private var isLightGlass: Bool {
-        hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
+        if look == .live || look == .handsFree {
+            // Live dictation renders as the high-contrast obsidian telemetry capsule unless explicitly forced light
+            return hudSync.polarity == .light
+        }
+        return hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
     }
 
     private var glassTint: Color {
         if isLightGlass {
-            return Color.white.opacity(open ? 0.76 : 0.68)
+            return Color.white.opacity(open ? 0.84 : 0.76)
         }
-        return Color(red: 14 / 255, green: 16 / 255, blue: 22 / 255).opacity(open ? 0.66 : 0.58)
+        if look == .live || look == .handsFree {
+            return Color(red: 9 / 255, green: 10 / 255, blue: 14 / 255).opacity(0.88)
+        }
+        return Color(red: 11 / 255, green: 13 / 255, blue: 18 / 255).opacity(open ? 0.80 : 0.72)
     }
 
     private var primaryInk: Color {
-        isLightGlass ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255) : Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255)
+        isLightGlass ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255) : Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255)
     }
 
     private var secondaryInk: Color {
-        isLightGlass ? Color(red: 71 / 255, green: 85 / 255, blue: 105 / 255) : Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255)
+        isLightGlass ? Color(red: 90 / 255, green: 96 / 255, blue: 104 / 255) : Color(red: 155 / 255, green: 163 / 255, blue: 175 / 255)
     }
 
     private var hairlineColor: Color {
-        isLightGlass ? Color.black.opacity(0.11) : Color.white.opacity(0.14)
+        isLightGlass ? Color.black.opacity(0.10) : Color.white.opacity(0.16)
     }
 
     private var specularTopColor: Color {
-        isLightGlass ? Color.white.opacity(0.70) : Color.white.opacity(0.22)
+        isLightGlass ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
     }
 
     var body: some View {
@@ -336,7 +402,7 @@ struct FlowPillView: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .animation(.spring(response: 0.30, dampingFraction: 0.80), value: model.announcement)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: model.announcement)
         .animation(.easeOut(duration: 0.14), value: model.tooltip)
     }
 
@@ -368,13 +434,13 @@ struct FlowPillView: View {
                 act: { model.announcementAction?() },
                 dismiss: { model.dismissAnnouncement?() }
             )
-            .transition(.scale(scale: 0.88, anchor: bubbleAnchor).combined(with: .opacity))
+            .transition(.scale(scale: 0.92, anchor: bubbleAnchor).combined(with: .opacity))
         } else if let text = model.tooltip ?? (vertical ? messageText : nil) {
             Text(text)
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundColor(primaryInk)
-                .padding(.horizontal, 11)
-                .frame(height: 25)
+                .padding(.horizontal, 10)
+                .frame(height: 23)
                 .background(
                     ZStack {
                         HeyApexGlassBackdrop(isLight: isLightGlass, cornerRadius: Self.unifiedRadius)
@@ -384,11 +450,11 @@ struct FlowPillView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Self.unifiedRadius, style: .continuous)
-                        .strokeBorder(hairlineColor, lineWidth: 1)
+                        .strokeBorder(hairlineColor, lineWidth: 0.5)
                 )
-                .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.30), radius: 8, y: 3)
+                .shadow(color: .black.opacity(isLightGlass ? 0.08 : 0.24), radius: 8, y: 3)
                 .fixedSize()
-                .transition(.scale(scale: 0.9, anchor: bubbleAnchor).combined(with: .opacity))
+                .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         }
     }
 
@@ -398,36 +464,42 @@ struct FlowPillView: View {
         switch look {
         case .resting: return Self.restingThickness
         case .toolbar, .note: return Self.railThickness
-        case .live, .handsFree, .message: return Self.liveThickness
+        case .live, .handsFree, .message: return 30
         }
     }
 
     static func liveDictationWidth(transcript: String, handsFree: Bool) -> CGFloat {
         let clean = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        let baseMin: CGFloat = handsFree ? 148 : liveMinWidth
-        let baseMax: CGFloat = handsFree ? 320 : liveMaxWidth
+        let baseMin: CGFloat = handsFree ? 142 : liveMinWidth
+        let baseMax: CGFloat = handsFree ? 324 : liveMaxWidth
         guard !clean.isEmpty else { return baseMin }
-        let displaySlice = String(clean.suffix(36))
+        let displaySlice = String(clean.suffix(42))
         let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let textW = ceil((displaySlice as NSString).size(withAttributes: [.font: font]).width)
-        let chrome: CGFloat = handsFree ? 132 : 108
+        let chrome: CGFloat = handsFree ? 116 : 94
         return min(baseMax, max(baseMin, textW + chrome))
     }
 
     static func messageWidth(_ text: String) -> CGFloat {
         let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let w = (text as NSString).size(withAttributes: [.font: font]).width
-        return min(320, max(124, ceil(w) + 52))
+        return min(320, max(120, ceil(w) + 48))
     }
 
     private var activeLength: CGFloat {
         switch look {
-        case .resting:   return Self.restingLength
-        case .toolbar:   return vertical ? 276 : 296
-        case .note:      return vertical ? 122 : (model.noteHours ? 148 : 132)
-        case .handsFree: return vertical ? 156 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: true)
-        case .live:      return vertical ? 128 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: false)
-        case .message:   return vertical ? 76 : Self.messageWidth(messageText ?? "")
+        case .resting:
+            return hudSync.counts.restCount > 0 ? 48 : Self.restingLength
+        case .toolbar:
+            return vertical ? 216 : 292
+        case .note:
+            return vertical ? 118 : (model.noteHours ? 142 : 126)
+        case .handsFree:
+            return vertical ? 150 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: true)
+        case .live:
+            return vertical ? 120 : Self.liveDictationWidth(transcript: model.liveTranscript, handsFree: false)
+        case .message:
+            return vertical ? 72 : Self.messageWidth(messageText ?? "")
         }
     }
 
@@ -444,14 +516,16 @@ struct FlowPillView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 ),
-                lineWidth: 1
+                lineWidth: 0.65
             )
             capsuleContent
         }
         .frame(width: vertical ? thickness : length, height: vertical ? length : thickness)
         .clipShape(shape)
         .shadow(
-            color: .black.opacity(isLightGlass ? (open ? 0.16 : 0.10) : (open ? 0.36 : 0.24)),
+            color: (look == .live || look == .handsFree)
+                ? Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.16)
+                : .black.opacity(isLightGlass ? 0.10 : (open ? 0.28 : 0.20)),
             radius: open ? 12 : 7,
             y: open ? 4 : 2
         )
@@ -472,11 +546,12 @@ struct FlowPillView: View {
             Divider()
             Button("Dictate Hands-Free") { model.dictate?() }
             Button(model.noteStartedAt == nil ? "Start Meeting Note" : "Stop Meeting Note") { model.toggleNote?() }
+            Button("Screen Capture") { triggerRailAction("launch:screen") }
             Divider()
-            Button("Voice & Pill Settings…") { triggerRailAction("launch:settings") }
+            Button("Open HeyApex Studio…") { model.openHub?() }
         }
-        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: look)
-        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: activeLength)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: look)
+        .animation(.spring(response: 0.24, dampingFraction: 0.88), value: activeLength)
         .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 2)
     }
 
@@ -493,96 +568,51 @@ struct FlowPillView: View {
         case .resting:
             restingFace
         case .toolbar:
-            symmetricRail
+            sleekLensRail
         case .note:
             noteContent
                 .padding(vertical ? .vertical : .horizontal, 10)
         case .handsFree:
             handsFreeDictationContent
-                .padding(vertical ? .vertical : .horizontal, 7)
+                .padding(vertical ? .vertical : .horizontal, 8)
         case .live:
             liveDictationContent
-                .padding(vertical ? .vertical : .horizontal, 9)
+                .padding(vertical ? .vertical : .horizontal, 11)
         case .message:
             messageContent
                 .padding(vertical ? .vertical : .horizontal, 11)
         }
     }
 
-    // MARK: - 1. Resting Capsule (40x22pt, Centered Vesper Mark + Count Badge)
+    // MARK: - 1. Resting Jewel Capsule (40×22pt)
 
     private var restingFace: some View {
-        ZStack {
-            HeyApexVesperMarkView(animated: false, size: 15)
+        HStack(spacing: 5) {
+            HeyApexVesperMarkView(
+                animated: false,
+                size: 14,
+                approvalTone: hudSync.counts.restNeedsAttention
+            )
             if hudSync.counts.restCount > 0 {
-                let badgeText = hudSync.counts.restCount > 9 ? "9+" : "\(hudSync.counts.restCount)"
-                Text(badgeText)
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 3.5)
-                    .frame(height: 12)
-                    .background(
-                        Capsule().fill(
-                            hudSync.counts.restNeedsAttention
-                                ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
-                                : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)
-                        )
+                Text(hudSync.counts.restCount > 9 ? "9+" : "\(hudSync.counts.restCount)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(
+                        hudSync.counts.restNeedsAttention
+                            ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
+                            : primaryInk
                     )
-                    .offset(x: 10, y: -5)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - 2. Symmetric Hover Rail (HeySaga Left Wing | Vesper Mark | Mac Right Wing)
+    // MARK: - 2. Sleek VisionOS Sliding-Lens Hover Rail (28pt height)
 
-    private var symmetricRail: some View {
-        line(spacing: 3) {
-            line(spacing: 2) {
-                HeyApexRailIconButton(
-                    symbol: "rectangle.stack",
-                    tip: "Sessions  ⌥S",
-                    badge: hudSync.counts.sessions,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:sessions") }
+    private var sleekLensRail: some View {
+        let activeSessions = max(hudSync.counts.sessions, AppState.shared.tasks.count)
+        let pendingApprovals = max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
 
-                HeyApexRailIconButton(
-                    symbol: "rectangle.split.3x1",
-                    tip: "Board  ⌥B",
-                    badge: hudSync.counts.board,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:board") }
-
-                HeyApexRailIconButton(
-                    symbol: "checkmark.shield",
-                    tip: "Approvals  ⌥A",
-                    badge: hudSync.counts.approvals,
-                    badgeWarn: true,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:approvals") }
-
-                HeyApexRailIconButton(
-                    symbol: "arrow.right.circle",
-                    tip: "Dispatch agent  ⌥D",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:dispatch") }
-            }
-            .frame(width: vertical ? nil : 116, height: vertical ? 112 : nil, alignment: vertical ? .bottom : .trailing)
-
-            railSeparator
-
+        return line(spacing: 2) {
             Button {
                 if HeyApexHost.isDesktopInstalled {
                     HeyApexHost.openDesktop(deepLink: "heyapex://home")
@@ -590,80 +620,95 @@ struct FlowPillView: View {
                     model.openHub?()
                 }
             } label: {
-                HeyApexVesperMarkView(animated: true, size: 18)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Circle())
+                HeyApexVesperMarkView(
+                    animated: true,
+                    size: 15,
+                    approvalTone: pendingApprovals > 0
+                )
+                .frame(width: 22, height: 22)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .onHover { inside in
-                let label = hudSync.counts.orcaHeadline ?? "Open HeyApex"
-                if inside { model.tooltip = label } else if model.tooltip == label { model.tooltip = nil }
+
+            Rectangle()
+                .fill(hairlineColor)
+                .frame(width: vertical ? 11 : 0.5, height: vertical ? 0.5 : 11)
+                .padding(vertical ? .vertical : .horizontal, 2)
+
+            railLensButton(id: "dictate", label: "Dictate", lead: true) {
+                model.dictate?()
             }
-
-            railSeparator
-
-            line(spacing: 2) {
-                HeyApexRailIconButton(
-                    symbol: "mic",
-                    tip: "Dictate  \(model.keySymbol)",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { model.dictate?() }
-
-                HeyApexRailIconButton(
-                    symbol: "sparkles",
-                    tip: "Ask  ⌘⇧A",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:ask") }
-
-                HeyApexRailIconButton(
-                    symbol: "record.circle",
-                    tip: "Meeting  ⌥M",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { model.toggleNote?() }
-
-                HeyApexRailIconButton(
-                    symbol: "viewfinder",
-                    tip: "Screen  ⌥C",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:screen") }
-
-                HeyApexRailIconButton(
-                    symbol: "gearshape",
-                    tip: "Settings  ⌘,",
-                    badge: 0,
-                    badgeWarn: false,
-                    isLight: isLightGlass,
-                    ink: primaryInk,
-                    model: model
-                ) { triggerRailAction("launch:settings") }
+            railLensButton(id: "ask", label: "Ask", lead: false) {
+                triggerRailAction("launch:ask")
             }
-            .frame(width: vertical ? nil : 116, height: vertical ? 112 : nil, alignment: vertical ? .top : .leading)
+            railLensButton(id: "note", label: "Note", lead: false) {
+                model.toggleNote?()
+            }
+            if pendingApprovals > 0 {
+                railLensButton(
+                    id: "approvals",
+                    label: "Hold · \(pendingApprovals)",
+                    lead: false,
+                    accent: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
+                ) {
+                    NotificationCenter.default.post(name: .hookReveal, object: nil)
+                    triggerRailAction("launch:approvals")
+                }
+            } else {
+                railLensButton(
+                    id: "agents",
+                    label: activeSessions > 0 ? "Agents · \(activeSessions)" : "Agents",
+                    lead: false
+                ) {
+                    triggerRailAction("launch:sessions")
+                }
+            }
+            railLensButton(id: "studio", label: "Studio", lead: false) {
+                model.openHub?()
+            }
         }
-        .padding(vertical ? .vertical : .horizontal, 6)
+        .padding(vertical ? .vertical : .horizontal, 5)
         .fixedSize()
     }
 
-    private var railSeparator: some View {
-        Rectangle()
-            .fill(hairlineColor)
-            .frame(width: vertical ? 12 : 1, height: vertical ? 1 : 12)
-            .padding(vertical ? .vertical : .horizontal, 2)
+    private func railLensButton(
+        id: String,
+        label: String,
+        lead: Bool,
+        accent: Color? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredRailID == id
+        return Button(action: action) {
+            Text(label)
+                .font(.system(size: 11.5, weight: (isHovered || lead) ? .semibold : .medium))
+                .tracking(-0.1)
+                .foregroundColor(accent ?? primaryInk.opacity(isHovered || lead ? 1.0 : 0.78))
+                .padding(.horizontal, 9.5)
+                .frame(height: 20)
+                .background {
+                    if isHovered {
+                        Capsule()
+                            .fill(isLightGlass ? Color.black.opacity(0.075) : Color.white.opacity(0.13))
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isLightGlass ? Color.white.opacity(0.6) : Color.white.opacity(0.22),
+                                    lineWidth: 0.5
+                                )
+                            )
+                            .matchedGeometryEffect(id: "railSlidingLens", in: railLensNS)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                    hoveredRailID = id
+                }
+            }
+        }
     }
 
     private func triggerRailAction(_ actionId: String) {
@@ -683,32 +728,34 @@ struct FlowPillView: View {
             } else {
                 model.openHub?()
             }
-        case "launch:settings":
-            model.openHub?()
         default:
-            if HeyApexHost.isDesktopInstalled {
-                HeyApexHost.openDesktop(deepLink: "heyapex://home")
-            } else {
-                model.openHub?()
-            }
+            model.openHub?()
         }
     }
 
-    // MARK: - 3. Live Dictation Capsule (6pt Red Dot + Symmetric Flanking Waves + Live Words + Keycap)
+    // MARK: - 3. Live Dictation (Sub-Pixel Laser-Silk Wave + Blur-to-Sharp Words)
 
     @ViewBuilder private var liveDictationContent: some View {
         if vertical {
             VStack(spacing: 6) {
-                recordingDot
-                flankingWaveSlice(indices: [1, 3, 5, 7], vertical: true)
+                recordingPip
+                LaserSilkWaveView(bands: bands, active: true, thinking: model.phase == .thinking, isLight: isLightGlass, width: 18, height: 34)
             }
         } else {
-            HStack(spacing: 7) {
-                recordingDot
-                flankingWaveSlice(indices: [0, 2, 4, 6, 8], vertical: false)
+            HStack(spacing: 8) {
+                recordingPip
+                LaserSilkWaveView(
+                    bands: bands,
+                    active: true,
+                    thinking: model.phase == .thinking,
+                    isLight: isLightGlass,
+                    width: 44,
+                    height: 16
+                )
                 liveWordsLabel
-                flankingWaveSlice(indices: [8, 6, 4, 2, 0], vertical: false)
-                keycapBadge
+                Text(model.keySymbol)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(secondaryInk.opacity(0.8))
             }
         }
     }
@@ -716,36 +763,34 @@ struct FlowPillView: View {
     @ViewBuilder private var handsFreeDictationContent: some View {
         if vertical {
             VStack(spacing: 6) {
-                compactCircleAction(symbol: "xmark", filled: false, tip: String(localized: "flow.tip.cancel")) {
-                    model.cancelDictation?()
-                }
-                flankingWaveSlice(indices: [1, 3, 5, 7], vertical: true)
-                compactCircleAction(symbol: "checkmark", filled: true, tip: String(format: String(localized: "flow.tip.finish %@"), model.keyLabel)) {
-                    model.finishDictation?()
-                }
+                compactCircleAction(symbol: "xmark", filled: false) { model.cancelDictation?() }
+                LaserSilkWaveView(bands: bands, active: true, thinking: model.phase == .thinking, isLight: isLightGlass, width: 18, height: 34)
+                compactCircleAction(symbol: "checkmark", filled: true) { model.finishDictation?() }
             }
         } else {
-            HStack(spacing: 6) {
-                compactCircleAction(symbol: "xmark", filled: false, tip: String(localized: "flow.tip.cancel")) {
-                    model.cancelDictation?()
-                }
-                recordingDot
-                flankingWaveSlice(indices: [0, 2, 4, 6], vertical: false)
+            HStack(spacing: 7) {
+                compactCircleAction(symbol: "xmark", filled: false) { model.cancelDictation?() }
+                recordingPip
+                LaserSilkWaveView(
+                    bands: bands,
+                    active: true,
+                    thinking: model.phase == .thinking,
+                    isLight: isLightGlass,
+                    width: 40,
+                    height: 16
+                )
                 liveWordsLabel
-                flankingWaveSlice(indices: [6, 4, 2, 0], vertical: false)
-                compactCircleAction(symbol: "checkmark", filled: true, tip: String(format: String(localized: "flow.tip.finish %@"), model.keyLabel)) {
-                    model.finishDictation?()
-                }
+                compactCircleAction(symbol: "checkmark", filled: true) { model.finishDictation?() }
             }
         }
     }
 
-    private var recordingDot: some View {
+    private var recordingPip: some View {
         Circle()
-            .fill(model.phase == .thinking ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255) : Color(red: 1.0, green: 45 / 255, blue: 67 / 255))
-            .frame(width: 6, height: 6)
+            .fill(model.phase == .thinking ? Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255) : Color(red: 1.0, green: 51 / 255, blue: 75 / 255))
+            .frame(width: 5, height: 5)
             .shadow(
-                color: (model.phase == .thinking ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255) : Color(red: 1.0, green: 45 / 255, blue: 67 / 255)).opacity(0.65),
+                color: (model.phase == .thinking ? Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255) : Color(red: 1.0, green: 51 / 255, blue: 75 / 255)).opacity(0.8),
                 radius: 3.5
             )
     }
@@ -753,12 +798,15 @@ struct FlowPillView: View {
     @ViewBuilder private var liveWordsLabel: some View {
         let trimmed = model.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            Text(String(trimmed.suffix(38)))
+            Text(String(trimmed.suffix(42)))
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(primaryInk.opacity(model.phase == .thinking ? 0.82 : 0.96))
+                .tracking(-0.1)
+                .foregroundColor(primaryInk.opacity(model.phase == .thinking ? 0.80 : 0.96))
                 .lineLimit(1)
                 .truncationMode(.head)
-                .frame(maxWidth: 168)
+                .frame(maxWidth: 184)
+                .contentTransition(.interpolate)
+                .animation(.easeOut(duration: 0.18), value: trimmed)
         } else if model.phase == .thinking {
             Text("Finishing…")
                 .font(.system(size: 11.5, weight: .medium))
@@ -767,109 +815,43 @@ struct FlowPillView: View {
         }
     }
 
-    private var keycapBadge: some View {
-        Text(model.keySymbol)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundColor(secondaryInk)
-            .padding(.horizontal, 5.5)
-            .frame(height: 17)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isLightGlass ? Color.black.opacity(0.06) : Color.white.opacity(0.09))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(hairlineColor, lineWidth: 0.8)
-            )
-    }
-
-    private func compactCircleAction(symbol: String, filled: Bool, tip: String, action: @escaping () -> Void) -> some View {
+    private func compactCircleAction(symbol: String, filled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: 9, weight: .bold))
                 .foregroundColor(filled ? Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255) : primaryInk)
-                .frame(width: 20, height: 20)
+                .frame(width: 19, height: 19)
                 .background(
                     Circle().fill(
                         filled
-                            ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
-                            : (isLightGlass ? Color.black.opacity(0.06) : Color.white.opacity(0.10))
+                            ? Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255)
+                            : (isLightGlass ? Color.black.opacity(0.06) : Color.white.opacity(0.11))
                     )
                 )
         }
         .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { model.tooltip = tip } else if model.tooltip == tip { model.tooltip = nil }
-        }
     }
 
-    private func flankingWaveSlice(indices: [Int], vertical: Bool) -> some View {
-        let active = model.phase == .listening || model.phase == .locked || model.phase == .thinking
-        return TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { context in
-            let levels = smoother.frame(
-                at: context.date,
-                target: model.phase == .thinking ? nil : bands.levels,
-                thinking: model.phase == .thinking
-            )
-            let barFill = LinearGradient(
-                colors: isLightGlass
-                    ? [
-                        Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255).opacity(0.92),
-                        Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255).opacity(0.88)
-                    ]
-                    : [
-                        Color.white.opacity(0.96),
-                        Color(red: 110 / 255, green: 231 / 255, blue: 183 / 255).opacity(0.86)
-                    ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            Group {
-                if vertical {
-                    VStack(alignment: .center, spacing: 2.4) {
-                        ForEach(Array(indices.enumerated()), id: \.offset) { _, bandIdx in
-                            let lv = CGFloat(levels[safe: bandIdx] ?? 0)
-                            Capsule()
-                                .fill(barFill)
-                                .frame(width: 3.0 + 13.0 * lv, height: 2.5)
-                        }
-                    }
-                } else {
-                    HStack(alignment: .center, spacing: 2.4) {
-                        ForEach(Array(indices.enumerated()), id: \.offset) { _, bandIdx in
-                            let lv = CGFloat(levels[safe: bandIdx] ?? 0)
-                            Capsule()
-                                .fill(barFill)
-                                .frame(width: 2.5, height: 3.2 + 14.5 * lv)
-                        }
-                    }
-                    .frame(height: 18)
-                }
-            }
-        }
-    }
-
-    // MARK: - 4. Meeting Note & Status Flash States
+    // MARK: - 4. Meeting Note & Status States
 
     @ViewBuilder private var noteContent: some View {
         if let start = model.noteStartedAt {
             line(spacing: vertical ? 5 : 7) {
                 Circle()
-                    .fill(Color(red: 1.0, green: 45 / 255, blue: 67 / 255))
-                    .frame(width: 6.5, height: 6.5)
-                    .shadow(color: Color(red: 1.0, green: 45 / 255, blue: 67 / 255).opacity(0.6), radius: 3)
+                    .fill(Color(red: 1.0, green: 51 / 255, blue: 75 / 255))
+                    .frame(width: 5.5, height: 5.5)
+                    .shadow(color: Color(red: 1.0, green: 51 / 255, blue: 75 / 255).opacity(0.7), radius: 3)
                 TimelineView(.periodic(from: start, by: 1)) { context in
                     Text(NoteBuilder.clock(context.date.timeIntervalSince(start)))
                         .font(.system(size: vertical ? 10 : 11.5, weight: .semibold).monospacedDigit())
                         .foregroundColor(primaryInk)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                 }
                 Button { model.stopNote?() } label: {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    RoundedRectangle(cornerRadius: 1.8, style: .continuous)
                         .fill(primaryInk)
-                        .frame(width: 7, height: 7)
-                        .frame(width: 19, height: 19)
+                        .frame(width: 6.5, height: 6.5)
+                        .frame(width: 18, height: 18)
                         .background(Circle().fill(isLightGlass ? Color.black.opacity(0.07) : Color.white.opacity(0.11)))
                 }
                 .buttonStyle(.plain)
@@ -880,10 +862,10 @@ struct FlowPillView: View {
 
     @ViewBuilder private var messageContent: some View {
         line(spacing: 7) {
-            HeyApexVesperMarkView(animated: false, size: 15)
+            HeyApexVesperMarkView(animated: false, size: 14)
             if vertical {
                 Image(systemName: model.phase == .failed ? "mic.slash.fill" : "doc.on.clipboard.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
             } else {
                 Text(messageText ?? "")
@@ -892,55 +874,6 @@ struct FlowPillView: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-        }
-    }
-}
-
-private struct HeyApexRailIconButton: View {
-    let symbol: String
-    let tip: String
-    let badge: Int
-    let badgeWarn: Bool
-    let isLight: Bool
-    let ink: Color
-    @ObservedObject var model: FlowPillModel
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(ink.opacity(hover ? 1.0 : 0.84))
-                    .frame(width: 22, height: 21)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(hover ? (isLight ? Color.black.opacity(0.07) : Color.white.opacity(0.12)) : Color.clear)
-                    )
-                if badge > 0 {
-                    Text(badge > 9 ? "9+" : "\(badge)")
-                        .font(.system(size: 7.5, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 3)
-                        .frame(height: 11)
-                        .background(
-                            Capsule().fill(
-                                badgeWarn
-                                    ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)
-                                    : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)
-                            )
-                        )
-                        .offset(x: 3, y: -2)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(tip)
-        .onHover { inside in
-            hover = inside
-            if inside { model.tooltip = tip } else if model.tooltip == tip { model.tooltip = nil }
         }
     }
 }
@@ -958,7 +891,7 @@ private struct FlowAnnouncementView: View {
         let shape = RoundedRectangle(cornerRadius: FlowPillView.unifiedRadius, style: .continuous)
         HStack(spacing: 10) {
             Image(systemName: announcement.symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .foregroundColor(Color(hex: announcement.tint))
             Text(announcement.text)
                 .font(.system(size: 12.5, weight: .medium))
@@ -968,20 +901,20 @@ private struct FlowAnnouncementView: View {
             if let action = announcement.action {
                 Button(action: act) {
                     Text(action)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(isLight ? .white : Color(red: 9 / 255, green: 10 / 255, blue: 14 / 255))
                         .padding(.horizontal, 12)
-                        .frame(height: 26)
-                        .background(Capsule().fill(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)))
+                        .frame(height: 24)
+                        .background(Capsule().fill(isLight ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255) : .white))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
             }
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundColor(secondaryInk)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 19, height: 19)
                     .background(Circle().fill(isLight ? Color.black.opacity(0.06) : Color.white.opacity(0.10)))
             }
             .buttonStyle(.plain)
@@ -993,11 +926,11 @@ private struct FlowAnnouncementView: View {
         .background(
             ZStack {
                 HeyApexGlassBackdrop(isLight: isLight, cornerRadius: FlowPillView.unifiedRadius)
-                shape.fill(isLight ? Color.white.opacity(0.80) : Color(red: 14 / 255, green: 16 / 255, blue: 22 / 255).opacity(0.72))
+                shape.fill(isLight ? Color.white.opacity(0.86) : Color(red: 11 / 255, green: 13 / 255, blue: 18 / 255).opacity(0.84))
             }
         )
-        .overlay(shape.strokeBorder(hairline, lineWidth: 1))
-        .shadow(color: .black.opacity(isLight ? 0.15 : 0.36), radius: 14, y: 5)
+        .overlay(shape.strokeBorder(hairline, lineWidth: 0.65))
+        .shadow(color: .black.opacity(isLight ? 0.12 : 0.30), radius: 14, y: 5)
         .fixedSize()
     }
 }
@@ -1195,8 +1128,8 @@ final class FlowPillController {
 
     private func hotRects(_ frame: NSRect) -> [NSRect] {
         let open = model.hovered || model.phase != .idle || model.noteStartedAt != nil
-        let length: CGFloat = open ? 324 : 68
-        let thickness: CGFloat = open ? 44 : 30
+        let length: CGFloat = open ? 324 : 64
+        let thickness: CGFloat = open ? 42 : 28
         let bubble = model.announcement != nil || model.tooltip != nil
         switch model.edge {
         case .bottom:
@@ -1232,7 +1165,7 @@ final class FlowPillController {
             if !model.hovered { model.hovered = true }
         } else if model.hovered, unhoverTask == nil {
             unhoverTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(240))
+                try? await Task.sleep(for: .milliseconds(220))
                 guard !Task.isCancelled, let self else { return }
                 self.unhoverTask = nil
                 let mouse = NSEvent.mouseLocation

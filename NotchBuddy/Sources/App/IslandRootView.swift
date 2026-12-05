@@ -98,10 +98,35 @@ struct IslandContainer: View {
                         .transition(.opacity)
                 }
 
-                // Subtle 1pt specular hairline border around the expanded island perimeter
+                // Razor-sleek 0.65pt titanium specular rim around expanded island
                 IslandShape(width: islandWidth, height: islandHeight,
                             cornerRadius: cornerRadius, topRadius: islandTopRadius)
-                    .stroke(Pace.line, lineWidth: 1)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Pace.isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.22),
+                                Pace.line
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.65
+                    )
+                    .allowsHitTesting(false)
+            } else if !state.tasks.isEmpty || state.pendingApproval != nil {
+                // Optical 1.2pt shimmer lip along the bottom edge of the compact Notch when agents are active
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: state.pendingApproval != nil
+                                ? [.clear, Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255).opacity(0.85), .clear]
+                                : [.clear, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.80), Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.80), .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(48, islandWidth * 0.56), height: 1.25)
+                    .position(x: islandWidth * 0.5, y: islandHeight - 0.8)
                     .allowsHitTesting(false)
             }
 

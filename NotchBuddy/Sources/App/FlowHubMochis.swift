@@ -301,48 +301,30 @@ struct HubHero<Trailing: View>: View {
     var subtitle: String?
     var compact = false
     @ViewBuilder var trailing: () -> Trailing
-    @StateObject private var light = HubHeroLight()
 
     var body: some View {
-        let theme = HubHeroTheme.of(page)
-        ZStack(alignment: .bottomTrailing) {
-            HubHeroBackdrop(color: theme.color, light: light)
-                .allowsHitTesting(false)
-            HubVesperHeroCrest(color: theme.color, compact: compact)
-                .id(page)
-                .frame(width: compact ? 180 : 220, height: compact ? 92 : 128)
-                .padding(.trailing, 22)
-                .padding(.bottom, 10)
-                .allowsHitTesting(false)
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 8) {
+        let _ = page
+        let _ = compact
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .lastTextBaseline, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: compact ? 24 : 30, weight: .bold))
-                        .tracking(-0.6)
+                        .font(.system(size: 26, weight: .bold))
+                        .tracking(-0.75)
+                        .foregroundColor(HubTheme.text)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 14))
+                            .font(.system(size: 13, weight: .regular))
                             .foregroundColor(HubTheme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 420, alignment: .leading)
                     }
-                    Spacer(minLength: 0)
-                    trailing()
                 }
-                .padding(compact ? 20 : 26)
-                Spacer(minLength: compact ? 290 : 350)
+                Spacer(minLength: 12)
+                trailing()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .frame(height: compact ? 116 : 170)
-        .clipShape(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous).strokeBorder(theme.color.opacity(0.16)))
-        // The light follows the pointer over the band.
-        .onContinuousHover { phase in
-            switch phase {
-            case .active(let point): light.target = point
-            case .ended:             light.target = nil
-            }
+            Rectangle()
+                .fill(HubTheme.line)
+                .frame(height: 0.75)
         }
     }
 }
@@ -566,18 +548,19 @@ struct HubEmptyState: View {
     var color = "#F4F4F6"
 
     var body: some View {
+        let _ = state
+        let _ = color
         VStack(spacing: 10) {
-            HubLiveMochi(color: color, size: 54, state: state)
-                .frame(height: 54)
+            HeyApexVesperMarkView(animated: true, size: 28)
             Text(text)
-                .font(.system(size: 13.5))
+                .font(.system(size: 13))
                 .foregroundColor(HubTheme.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
+        .padding(.vertical, 24)
     }
 }
 #endif
