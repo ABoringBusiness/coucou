@@ -1,0 +1,88 @@
+import AVFoundation
+import Foundation
+import os
+
+final class HookServer {
+    static var supportDir: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("heyapex-pill-test-support", isDirectory: true)
+    }
+}
+
+func appendAppLog(_ file: String, _ line: String) {}
+
+final class FlowAudioBands: @unchecked Sendable {
+    func consume(_ buffer: AVAudioPCMBuffer) {}
+}
+
+private func check(_ cond: @autoclosure () -> Bool, _ msg: String) {
+    if !cond() {
+        fputs("FAIL: \(msg)\n", stderr)
+        exit(1)
+    }
+}
+
+@main
+struct HeyApexPillTests {
+    static func main() throws {
+        // 1. Float32LE base64 framing for Rust apex-stt stream_feed
+        let samples: [Float] = [0.0, 0.5, -0.5, 1.0]
+        let b64 = ApexSttDaemon.encodeFloat32LEBase64(samples)
+        let decoded = try checkUnwrap(Data(base64Encoded: b64), "base64 decodes")
+        check(decoded.count == samples.count * 4, "float32 byte count matches")
+        let roundTrip: [Float] = decoded.withUnsafeBytes { raw in
+            Array(raw.bindMemory(to: Float.self))
+        }
+        check(roundTrip == samples, "float32 round-trip exact")
+
+        // 2. Model resolution honors active-model.txt and prefers large-v3-turbo
+        let tmpModels = FileManager.default.temporaryDirectory.appendingPathComponent("apex-stt-models-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpModels) }
+        try FileManager.default.createDirectory(at: tmpModels, withIntermediateDirectories: true)
+        let smallURL = tmpModels.appendingPathComponent("ggml-small.bin")
+        let turboURL = tmpModels.appendingPathComponent("ggml-large-v3-turbo.bin")
+        try Data("x".utf8).write(to: smallURL)
+        let resolvedSmall = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "resolves small model")
+        check(resolvedSmall.size == "small", "infers small size")
+
+        try Data("y".utf8).write(to: turboURL)
+        let resolvedTurbo = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "prefers turbo model")
+        check(resolvedTurbo.url.lastPathComponent == "ggml-large-v3-turbo.bin", "picks ggml-large-v3-turbo.bin")
+        check(resolvedTurbo.size == "large-v3-turbo", "infers large-v3-turbo size")
+
+        try "small".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
+        let resolvedActive = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "honors active-model.txt")
+        check(resolvedActive.url.lastPathComponent == "ggml-small.bin", "active-model.txt overrides default order")
+
+        // 3. JSONL stream_partial dispatch
+        let daemon = ApexSttDaemon.shared
+        let partialBox = OSAllocatedUnfairLock(initialState: "")
+        daemon.setPartialHandler { text in
+            partialBox.withLock { $0 = text }
+        }
+        daemon.consumeStdoutLine(Data(#"{"type":"stream_partial","text":"hello world","clipped":false}"#.utf8))
+        check(partialBox.withLock({ $0 }) == "hello world", "dispatches stream_partial event")
+        daemon.setPartialHandler(nil)
+
+        // 4. Source contract checks on FlowPill.swift & HeyApexHudSync.swift
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let pillSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowPill.swift"), encoding: .utf8)
+        check(pillSrc.contains("static let unifiedRadius: CGFloat = 22"), "FlowPill enforces single 22pt continuous radius")
+        check(pillSrc.contains("static let restingLength: CGFloat = 40"), "FlowPill enforces 60% compact 40pt resting width")
+        check(pillSrc.contains("static let restingThickness: CGFloat = 22"), "FlowPill enforces 22pt resting height (not 8pt thin line)")
+        check(pillSrc.contains("static let liveThickness: CGFloat = 32"), "FlowPill enforces 32pt compact dictation height")
+        check(pillSrc.contains("HeyApexGlassBackdrop"), "FlowPill uses native NSVisualEffectView smoked glass")
+        check(pillSrc.contains("HeyApexVesperMarkView"), "FlowPill renders Vesper fluid torus mark")
+        check(!pillSrc.contains("FlowMochiView"), "Stock Coucou Mochi removed from FlowPill")
+        check(pillSrc.contains("preferElectronPill && isDesktopRunning"), "HeyApex Eye owns bottom pill by default even when Desktop runs")
+
+        print("✓ HeyApexPillTests passed")
+    }
+
+    private static func checkUnwrap<T>(_ val: T?, _ msg: String) throws -> T {
+        guard let val else {
+            fputs("FAIL: \(msg)\n", stderr)
+            exit(1)
+        }
+        return val
+    }
+}

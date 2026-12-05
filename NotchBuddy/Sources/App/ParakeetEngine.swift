@@ -5,6 +5,8 @@ import os
 
 /// How Flow dictation turns the voice into text.
 enum FlowEngine: String, CaseIterable, Identifiable {
+    /// HeyApex's Rust whisper.cpp + CoreML ANE engine (`apex-stt` + ggml Whisper turbo/small).
+    case apexWhisper
     /// NVIDIA's Parakeet, run on the Mac's Neural Engine by FluidAudio: the most accurate, offline.
     case parakeet
     /// The Mac's own speech recognition (MacDictation).

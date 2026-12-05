@@ -96,8 +96,29 @@ else
   exit 1
 fi
 
+# Bundle Rust apex-stt sidecar inside HeyApex Eye.app so Whisper ANE dictation works 100% standalone.
+APEX_STT_SRC=""
+for candidate in \
+  "${REPO_ROOT}/../apex-stt/target/release/apex-stt" \
+  "${REPO_ROOT}/../target/release/apex-stt" \
+  "/Applications/HeyApex.app/Contents/Resources/bin/apex-stt" \
+  "${HOME}/.heyapex/bin/apex-stt"; do
+  if [ -x "${candidate}" ]; then
+    APEX_STT_SRC="${candidate}"
+    break
+  fi
+done
+if [ -n "${APEX_STT_SRC}" ]; then
+  mkdir -p "${BUILT}/Contents/Resources/bin"
+  cp -f "${APEX_STT_SRC}" "${BUILT}/Contents/Resources/bin/apex-stt"
+  chmod 755 "${BUILT}/Contents/Resources/bin/apex-stt"
+fi
+
 if [ -n "${DEVID_CERT}" ]; then
   echo "Signing ${APP_BASENAME} with ${DEVID_CERT}..."
+  if [ -x "${BUILT}/Contents/Resources/bin/apex-stt" ]; then
+    codesign --force --options runtime --sign "${DEVID_CERT}" "${BUILT}/Contents/Resources/bin/apex-stt"
+  fi
   if [ -d "${BUILT}/Contents/Frameworks" ]; then
     find "${BUILT}/Contents/Frameworks" \( -name "*.dylib" -o -name "*.framework" \) -print0 | while IFS= read -r -d '' fw; do
       codesign --force --options runtime --sign "${DEVID_CERT}" "$fw"

@@ -6,6 +6,7 @@ import SwiftUI
 struct HubSettingsPage: View {
     @ObservedObject private var flow = FlowDictation.shared
     @ObservedObject private var store = FlowStore.shared
+    @ObservedObject private var hudSync = HeyApexHudSync.shared
     @AppStorage("dictationLanguage") private var language = MacDictation.automatic
     @State private var confirmClear = false
     @State private var showInDock = FlowHubController.showInDock
@@ -31,6 +32,17 @@ struct HubSettingsPage: View {
                 HubRow(title: String(localized: "flow.edge")) {
                     Picker("", selection: $flow.pillEdge) {
                         ForEach(FlowPillEdge.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                HubDivider()
+                HubRow(title: "Bottom pill glass", detail: "Smoked frosted glass polarity") {
+                    Picker("", selection: $hudSync.polarity) {
+                        ForEach(HeyApexPillPolarity.allCases) { pol in
+                            Text(verbatim: pol.label).tag(pol)
+                        }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -201,6 +213,16 @@ struct HubRecognitionSettings: View {
     @ObservedObject private var parakeet = Parakeet.shared
 
     var body: some View {
+        HubEngineRow(selected: store.engine == .apexWhisper,
+                     title: "HeyApex Whisper (Rust ANE)",
+                     detail: "Streaming whisper.cpp + Apple Neural Engine with auto-gain & personal vocabulary.") {
+            store.engine = .apexWhisper
+        } trailing: {
+            Text(ApexSttDaemon.isAvailable ? "Ready" : "Fallback")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(ApexSttDaemon.isAvailable ? HubTheme.green : HubTheme.secondary)
+        }
+        HubDivider()
         HubEngineRow(selected: store.engine == .parakeet,
                      title: String(localized: "hub.engine.parakeet"),
                      detail: String(localized: "hub.engine.parakeet-detail")) {
@@ -216,7 +238,7 @@ struct HubRecognitionSettings: View {
         } trailing: {
             EmptyView()
         }
-        if store.engine == .apple {
+        if store.engine == .apple || store.engine == .apexWhisper {
             HubDivider()
             HubRow(title: String(localized: "Dictation language")) {
                 Picker("", selection: $language) {
@@ -228,7 +250,7 @@ struct HubRecognitionSettings: View {
                 .labelsHidden()
                 .fixedSize()
             }
-        } else if !parakeet.isReady {
+        } else if store.engine == .parakeet && !parakeet.isReady {
             Text("hub.engine.fallback")
                 .font(.system(size: 12))
                 .foregroundColor(HubTheme.secondary)

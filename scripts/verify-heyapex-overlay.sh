@@ -96,6 +96,7 @@ CONTRACT_TESTS=(
   "scripts/test-island-fsm.sh"
   "scripts/test-flow-keys.sh"
   "scripts/test-notetaker.sh"
+  "scripts/test-heyapex-pill.sh"
 )
 
 for script in "${CONTRACT_TESTS[@]}"; do

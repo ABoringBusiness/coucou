@@ -63,7 +63,12 @@ final class FlowDictation: ObservableObject {
     static let tailMilliseconds = 600
     static let keyKey = "flowDictationKey"
 
-    @Published var isEnabled: Bool = UserDefaults.standard.bool(forKey: FlowDictation.enabledKey) {
+    @Published var isEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: FlowDictation.enabledKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: FlowDictation.enabledKey)
+    }() {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
             if isEnabled && !AXIsProcessTrusted() { askForAccessibility() }
@@ -74,6 +79,9 @@ final class FlowDictation: ObservableObject {
         didSet {
             UserDefaults.standard.set(key.rawValue, forKey: Self.keyKey)
             pill.model.keyLabel = key.label
+            pill.model.keySymbol = key.symbol
+            pill.model.keyRaw = key.rawValue
+            pill.syncActiveMarker()
             cancelAll()
         }
     }
@@ -106,6 +114,8 @@ final class FlowDictation: ObservableObject {
         // The pill's buttons, under the pointer.
         pill.setEdge(pillEdge)
         pill.model.keyLabel = key.label
+        pill.model.keySymbol = key.symbol
+        pill.model.keyRaw = key.rawValue
         pill.model.dictate = { [weak self] in self?.startHandsFree() }
         pill.model.finishDictation = { [weak self] in self?.finishFromPill() }
         pill.model.cancelDictation = { [weak self] in self?.cancelAll() }
@@ -133,8 +143,14 @@ final class FlowDictation: ObservableObject {
 
     /// At launch: listens for the key if Flow dictation is on.
     func start() {
+        HeyApexHudSync.shared.activateSync()
         refresh()
-        if isEnabled, !HeyApexHost.managesBottomPill, FlowStore.shared.engine == .parakeet { Parakeet.shared.preload() }
+        guard isEnabled, !HeyApexHost.managesBottomPill else { return }
+        if FlowStore.shared.engine == .apexWhisper && ApexSttDaemon.isAvailable {
+            ApexSttDaemon.shared.preload()
+        } else if FlowStore.shared.engine == .parakeet {
+            Parakeet.shared.preload()
+        }
     }
 
     func refresh() {
@@ -267,27 +283,54 @@ final class FlowDictation: ObservableObject {
 
     // MARK: - Listening
 
-    /// One listen, from the key press to the paste. Cancelling it drops its words.
     @MainActor private final class Listen {
-        /// The Mac's recognizer, or Parakeet when it is chosen and downloaded.
+        let apexWhisper: ApexSttDictation?
         let apple: MacDictation?
         let parakeet: ParakeetDictation?
+        let promptWords: String?
+        let languageCode: String?
         var cancelled = false
-        /// The app the words go to, seen when the key went down.
         let app = NSWorkspace.shared.frontmostApplication
         let startedAt = Date()
         var stoppedAt: Date?
 
-        init(useParakeet: Bool) {
-            apple = useParakeet ? nil : MacDictation()
-            parakeet = useParakeet ? ParakeetDictation() : nil
+        init(engine: FlowEngine, promptWords: String?, languageCode: String?) {
+            self.promptWords = promptWords
+            self.languageCode = languageCode
+            if engine == .apexWhisper && ApexSttDaemon.isAvailable {
+                apexWhisper = ApexSttDictation()
+                parakeet = nil
+                apple = nil
+            } else if engine == .parakeet && Parakeet.shared.isReady {
+                apexWhisper = nil
+                parakeet = ParakeetDictation()
+                apple = nil
+            } else {
+                apexWhisper = nil
+                parakeet = nil
+                apple = MacDictation()
+            }
         }
 
-        var isRecording: Bool { apple?.isRecording ?? parakeet?.isRecording ?? false }
+        var isRecording: Bool { apexWhisper?.isRecording ?? apple?.isRecording ?? parakeet?.isRecording ?? false }
 
-        func start(bands: FlowAudioBands) async {
-            if let apple {
+        func start(bands: FlowAudioBands, onPartial: @escaping @MainActor @Sendable (String) -> Void) async {
+            if let apexWhisper {
+                apexWhisper.bands = bands
+                apexWhisper.onPartial = onPartial
+                await apexWhisper.start(language: languageCode, prompt: promptWords)
+                if !apexWhisper.isRecording {
+                    let fallback = MacDictation()
+                    fallback.bands = bands
+                    fallback.onPartial = onPartial
+                    await fallback.start(from: "")
+                    if fallback.isRecording {
+                        fallbackApple = fallback
+                    }
+                }
+            } else if let apple {
                 apple.bands = bands
+                apple.onPartial = onPartial
                 await apple.start(from: "")
             } else if let parakeet {
                 parakeet.bands = bands
@@ -295,33 +338,55 @@ final class FlowDictation: ObservableObject {
             }
         }
 
+        private var fallbackApple: MacDictation?
+
+        var anyRecording: Bool { isRecording || (fallbackApple?.isRecording ?? false) }
+
         func finish() async -> String {
+            if let fallbackApple { return await fallbackApple.finish() }
+            if let apexWhisper { return await apexWhisper.finish(prompt: promptWords) }
             if let apple { return await apple.finish() }
             if let parakeet { return await parakeet.finish() }
             return ""
         }
 
         func stop() {
+            fallbackApple?.stop()
+            apexWhisper?.stop()
             apple?.stop()
             parakeet?.stop()
         }
     }
 
+    private static func normalizedWhisperLanguage() -> String {
+        let raw = UserDefaults.standard.string(forKey: "dictationLanguage") ?? MacDictation.automatic
+        if raw.isEmpty || raw == MacDictation.automatic { return "auto" }
+        let base = raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? raw
+        return base.isEmpty ? "auto" : base.lowercased()
+    }
+
     private func begin() {
-        // After this key event is handled: a permission granted meanwhile reinstalls the monitors.
         Task { @MainActor [weak self] in self?.recheckTrust() }
-        let listen = Listen(useParakeet: FlowStore.shared.engine == .parakeet && Parakeet.shared.isReady)
+        let promptWords = HeyApexHudSync.shared.combinedPromptWords(flowWords: FlowStore.shared.words)
+        let lang = Self.normalizedWhisperLanguage()
+        let listen = Listen(engine: FlowStore.shared.engine, promptWords: promptWords, languageCode: lang)
         current = listen
         bands.reset()
+        pill.model.liveTranscript = ""
         pill.listen()
         SoundEngine.shared.play("blip")
         let bands = self.bands
         startTask = Task { @MainActor [weak self] in
-            await listen.start(bands: bands)
+            await listen.start(bands: bands) { [weak self, weak listen] partial in
+                guard let self, let listen, !listen.cancelled, self.current === listen else { return }
+                let clean = partial.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty {
+                    self.pill.model.liveTranscript = clean
+                }
+            }
             guard let self else { return }
-            if listen.cancelled { listen.stop(); return }      // cancelled while the mic opened
-            if !listen.isRecording, self.current === listen {
-                // No permission, no recognizer for these languages, or no microphone.
+            if listen.cancelled { listen.stop(); return }
+            if !listen.anyRecording, self.current === listen {
                 self.logic.reset()
                 self.current = nil
                 self.pill.flash(.failed)

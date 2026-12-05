@@ -39,6 +39,7 @@ final class MacDictation: @unchecked Sendable {
     @ObservationIgnored private var tapInstalled = false
     /// Flow dictation's pill: the microphone's levels by frequency, fed from the same tap.
     @ObservationIgnored var bands: FlowAudioBands?
+    @ObservationIgnored var onPartial: (@MainActor @Sendable (String) -> Void)?
 
     /// The text field's content: what was typed, then the words heard so far.
     var text: String { prefix + transcript }
@@ -167,7 +168,10 @@ final class MacDictation: @unchecked Sendable {
            candidate.words.split(separator: " ").count >= 3 {
             lead = index
         }
-        if index == lead { transcript = candidate.words }
+        if index == lead {
+            transcript = candidate.words
+            onPartial?(transcript)
+        }
         if candidates.allSatisfy(\.finished) { tearDown() }
     }
 

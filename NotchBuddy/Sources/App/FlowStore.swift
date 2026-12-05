@@ -103,11 +103,18 @@ final class FlowStore: ObservableObject {
         didSet { UserDefaults.standard.set(defaultStyle.rawValue, forKey: Self.defaultStyleKey) }
     }
 
-    /// Parakeet (once downloaded) or the Mac's recognizer.
-    @Published var engine: FlowEngine = FlowEngine(rawValue: UserDefaults.standard.string(forKey: FlowStore.engineKey) ?? "") ?? .parakeet {
+    /// HeyApex Whisper (when installed), Parakeet (once downloaded), or the Mac's recognizer.
+    @Published var engine: FlowEngine = {
+        if let saved = UserDefaults.standard.string(forKey: FlowStore.engineKey),
+           let parsed = FlowEngine(rawValue: saved) {
+            return parsed
+        }
+        return ApexSttDaemon.isAvailable ? .apexWhisper : .parakeet
+    }() {
         didSet {
             UserDefaults.standard.set(engine.rawValue, forKey: Self.engineKey)
-            if engine == .parakeet { Parakeet.shared.preload() }
+            if engine == .apexWhisper { ApexSttDaemon.shared.preload() }
+            else if engine == .parakeet { Parakeet.shared.preload() }
         }
     }
 
