@@ -233,7 +233,7 @@ struct CssStadiumShape: InsettableShape {
         let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
         guard insetRect.width > 0, insetRect.height > 0 else { return Path() }
         let r = max(0, min(maxRadius - insetAmount, min(insetRect.width, insetRect.height) * 0.5))
-        return Path(roundedRect: insetRect, cornerRadius: r, style: .circular)
+        return Path(roundedRect: insetRect, cornerRadius: r, style: .continuous)
     }
 
     func inset(by amount: CGFloat) -> some InsettableShape {
@@ -835,12 +835,12 @@ struct FlowPillView: View {
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
-    static let unifiedRadius: CGFloat = 999
-    static let restingWidth: CGFloat = 46
-    static let restingHeight: CGFloat = 28
-    static let railHeight: CGFloat = 36
-    static let liveHeight: CGFloat = 36
-    static let railWingLength: CGFloat = 152
+    static let unifiedRadius: CGFloat = 9
+    static let restingRadius: CGFloat = 7.5
+    static let restingWidth: CGFloat = 36
+    static let restingHeight: CGFloat = 26
+    static let railHeight: CGFloat = 32
+    static let liveHeight: CGFloat = 32
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -1031,12 +1031,12 @@ struct FlowPillView: View {
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         } else if let text = model.tooltip ?? (vertical ? messageText : nil) {
-            let tipShape = CssStadiumShape(maxRadius: 999)
+            let tipShape = CssStadiumShape(maxRadius: 6.5)
             Text(text)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(primaryInk)
-                .padding(.horizontal, 10)
-                .frame(height: 23)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
                 .background(
                     tipShape
                         .fill(
@@ -1053,12 +1053,13 @@ struct FlowPillView: View {
     }
 
     private var pillSurface: some View {
-        let shape = CssStadiumShape(maxRadius: Self.unifiedRadius)
+        let activeRadius = open ? Self.unifiedRadius : Self.restingRadius
+        let shape = CssStadiumShape(maxRadius: activeRadius)
         return pillContent
             .fixedSize()
             .background(
                 stadiumFill(shape: shape)
-                    .clipShape(CssStadiumShape(maxRadius: Self.unifiedRadius))
+                    .clipShape(CssStadiumShape(maxRadius: activeRadius))
                     .compositingGroup()
                     .shadow(
                         color: (isHoverOnlyHousing || isGlassDiscMode)
@@ -1162,12 +1163,12 @@ struct FlowPillView: View {
         let needsAttention = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
         if hudSync.counts.restStyle == "icons" && !vertical {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach([ElectronRailGlyph.meeting, .dispatch, .ask, .sessions, .settings], id: \.self) { g in
                     ElectronRailIconView(glyph: g, color: secondaryInk.opacity(0.86), size: 13.5)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 7)
             .frame(height: Self.restingHeight)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -1176,15 +1177,15 @@ struct FlowPillView: View {
         } else {
             ZStack {
                 if isGlassDiscMode {
-                    Circle()
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.72))
-                        .frame(width: 28, height: 28)
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                        .frame(width: 26, height: 26)
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
                 HeyApexVesperMarkView(
                     kind: activeMark,
                     animated: false,
-                    size: 19,
+                    size: 18,
                     approvalTone: needsAttention,
                     isLight: isLightGlass
                 )
@@ -1254,59 +1255,51 @@ struct FlowPillView: View {
                         }
                     }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 5)
                 .frame(width: Self.railHeight)
             } else {
-                HStack(spacing: 0) {
-                    HStack(spacing: 8.5) {
-                        railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
-                            triggerRailAction("launch:sessions")
-                        }
-                        railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
-                            triggerRailAction("launch:board")
-                        }
-                        railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
-                            triggerRailAction("launch:approvals")
-                        }
-                        railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
-                            triggerRailAction("launch:dispatch")
-                        }
-                        railSeparator(verticalBar: true)
+                HStack(spacing: 2.5) {
+                    railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
+                        triggerRailAction("launch:sessions")
                     }
-                    .frame(width: Self.railWingLength, alignment: .trailing)
-
+                    railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
+                        triggerRailAction("launch:board")
+                    }
+                    railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
+                        triggerRailAction("launch:approvals")
+                    }
+                    railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
+                        triggerRailAction("launch:dispatch")
+                    }
+                    railSeparator(verticalBar: true)
                     centerMarkButton(warn: restWarn)
-                        .padding(.horizontal, 4)
-
-                    HStack(spacing: 3.5) {
-                        railSeparator(verticalBar: true)
-                        railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
-                            model.dictate?()
-                        }
-                        railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
-                            triggerRailAction("launch:ask")
-                        }
-                        railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
-                            if HeyApexHost.isDesktopRunning {
-                                triggerRailAction("launch:meeting")
-                            } else {
-                                model.toggleNote?()
-                            }
-                        }
-                        railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
-                            triggerRailAction("launch:screen")
-                        }
-                        railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
-                            if HeyApexHost.isDesktopRunning {
-                                triggerRailAction("launch:settings")
-                            } else {
-                                model.openHub?()
-                            }
+                        .padding(.horizontal, 1)
+                    railSeparator(verticalBar: true)
+                    railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
+                        model.dictate?()
+                    }
+                    railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
+                        triggerRailAction("launch:ask")
+                    }
+                    railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
+                        if HeyApexHost.isDesktopRunning {
+                            triggerRailAction("launch:meeting")
+                        } else {
+                            model.toggleNote?()
                         }
                     }
-                    .frame(width: Self.railWingLength, alignment: .leading)
+                    railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
+                        triggerRailAction("launch:screen")
+                    }
+                    railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
+                        if HeyApexHost.isDesktopRunning {
+                            triggerRailAction("launch:settings")
+                        } else {
+                            model.openHub?()
+                        }
+                    }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 5)
                 .frame(height: Self.railHeight)
             }
         }
@@ -1375,15 +1368,16 @@ struct FlowPillView: View {
         let isHovered = hoveredControlID == id
         let tipString = "\(label)  \(tip)"
         return Button(action: action) {
+            let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
                 if isGlassDiscMode {
-                    Circle()
+                    tile
                         .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(isHovered ? 0.78 : 0.60))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                        .overlay(tile.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
                 } else {
-                    Circle()
+                    tile
                         .fill(isHovered ? chipHoverFill : Color.clear)
-                    Circle()
+                    tile
                         .strokeBorder(isHovered ? hairlineColor : Color.clear, lineWidth: 1)
                 }
                 ElectronRailIconView(
@@ -1399,7 +1393,7 @@ struct FlowPillView: View {
                         .offset(x: 2, y: -2)
                 }
             }
-            .contentShape(Circle())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -1515,7 +1509,7 @@ struct FlowPillView: View {
                     keycapBadge
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 9)
             .frame(height: Self.liveHeight)
         }
     }
@@ -1574,9 +1568,9 @@ struct FlowPillView: View {
         Text(model.keySymbol)
             .font(.system(size: 10, weight: .bold))
             .foregroundColor(primaryInk)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5.5)
             .frame(height: 18)
-            .background(Capsule().fill(chipHoverFill))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(chipHoverFill))
     }
 
     private func liveWordsLabel(trimmed: String) -> some View {
@@ -1598,9 +1592,9 @@ struct FlowPillView: View {
                         ? (isLightGlass ? Color.white : Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
                         : primaryInk
                 )
-                .frame(width: 22, height: 22)
+                .frame(width: 21, height: 21)
                 .background(
-                    Circle().fill(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(
                         filled
                             ? (isLightGlass ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255) : Color.white)
                             : chipHoverFill
@@ -1924,11 +1918,11 @@ final class FlowPillController {
             length = 190
             thickness = 46
         } else if model.hovered {
-            length = 380
-            thickness = 48
+            length = 304
+            thickness = 42
         } else {
-            length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 132 : 66
-            thickness = 38
+            length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 114 : 52
+            thickness = 36
         }
 
         switch model.edge {

@@ -184,10 +184,11 @@ final class FlowDictation: ObservableObject {
                 HeyApexPermissionsDoctor.shared.requestAccessibility(resetStaleFirst: false)
             }
         }
+        if Parakeet.shared.isReady {
+            Parakeet.shared.preload()
+        }
         if FlowStore.shared.engine == .apexWhisper && ApexSttDaemon.isAvailable {
             ApexSttDaemon.shared.preload()
-        } else if FlowStore.shared.engine == .parakeet {
-            Parakeet.shared.preload()
         }
     }
 
@@ -349,13 +350,13 @@ final class FlowDictation: ObservableObject {
                     mac.language = languageCode
                 }
                 apple = mac
-            } else if engine == .apexWhisper && ApexSttDaemon.isAvailable {
-                apexWhisper = ApexSttDictation()
-                parakeet = nil
-                apple = nil
             } else if engine == .parakeet && Parakeet.shared.isReady {
                 apexWhisper = nil
                 parakeet = ParakeetDictation()
+                apple = nil
+            } else if engine == .apexWhisper && ApexSttDaemon.isAvailable {
+                apexWhisper = ApexSttDictation()
+                parakeet = nil
                 apple = nil
             } else {
                 apexWhisper = nil

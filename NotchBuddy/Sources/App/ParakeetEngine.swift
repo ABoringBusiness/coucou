@@ -148,8 +148,8 @@ final class Parakeet: ObservableObject {
 
     func transcribeWithTimings(_ samples: [Float]) async throws -> ASRResult {
         var audio = samples
-        // Parakeet wants at least a second, and a little silence at the end keeps the last word.
-        audio.append(contentsOf: [Float](repeating: 0, count: max(4_800, 16_000 - audio.count)))
+        let minPad = max(2_400, 16_000 - audio.count)
+        audio.append(contentsOf: [Float](repeating: 0, count: minPad))
         let asr = try await manager()
         var decoder = TdtDecoderState.make(decoderLayers: await asr.decoderLayerCount)
         return try await asr.transcribe(audio, decoderState: &decoder)

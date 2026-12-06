@@ -105,16 +105,20 @@ final class FlowStore: ObservableObject {
 
     /// HeyApex Whisper (when installed), Parakeet (once downloaded), or the Mac's recognizer.
     @Published var engine: FlowEngine = {
-        if let saved = UserDefaults.standard.string(forKey: FlowStore.engineKey),
+        let explicit = UserDefaults.standard.bool(forKey: "flowEngineExplicit")
+        if explicit,
+           let saved = UserDefaults.standard.string(forKey: FlowStore.engineKey),
            let parsed = FlowEngine(rawValue: saved) {
             return parsed
         }
-        return ApexSttDaemon.isAvailable ? .apexWhisper : .parakeet
+        if Parakeet.installed { return .parakeet }
+        return ApexSttDaemon.isAvailable ? .apexWhisper : .apple
     }() {
         didSet {
             UserDefaults.standard.set(engine.rawValue, forKey: Self.engineKey)
-            if engine == .apexWhisper { ApexSttDaemon.shared.preload() }
-            else if engine == .parakeet { Parakeet.shared.preload() }
+            UserDefaults.standard.set(true, forKey: "flowEngineExplicit")
+            if engine == .parakeet { Parakeet.shared.preload() }
+            else if engine == .apexWhisper { ApexSttDaemon.shared.preload() }
         }
     }
 

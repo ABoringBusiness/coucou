@@ -301,6 +301,7 @@ final class ApexSttDictation: @unchecked Sendable {
     private let sampleLock = NSLock()
     private var pendingSamples: [Float] = []
     private var latestPartialText: String = ""
+    private var feedInFlight = false
     private var feedTask: Task<Void, Never>?
 
     @MainActor
@@ -347,9 +348,9 @@ final class ApexSttDictation: @unchecked Sendable {
         isRecording = true
         feedTask = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
+                try? await Task.sleep(for: .milliseconds(160))
                 guard let self, !Task.isCancelled else { break }
-                await self.flushSamples()
+                await self.flushSamples(allowWait: false)
             }
         }
     }
@@ -361,7 +362,7 @@ final class ApexSttDictation: @unchecked Sendable {
         feedTask?.cancel()
         feedTask = nil
         stopAudioTap()
-        await flushSamples()
+        await flushSamples(allowWait: true)
         ApexSttDaemon.shared.setPartialHandler(nil)
         let fallbackPartial = latestPartialText
         var stopParams: [String: Any] = [:]
@@ -466,7 +467,22 @@ final class ApexSttDictation: @unchecked Sendable {
         }
     }
 
-    private func flushSamples() async {
+    private func flushSamples(allowWait: Bool) async {
+        if !allowWait {
+            let busy = sampleLock.withLock { () -> Bool in
+                if feedInFlight { return true }
+                if pendingSamples.isEmpty { return true }
+                feedInFlight = true
+                return false
+            }
+            if busy { return }
+        } else {
+            while sampleLock.withLock({ feedInFlight }) {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            sampleLock.withLock { feedInFlight = true }
+        }
+        defer { sampleLock.withLock { feedInFlight = false } }
         let chunk = drainPendingSamples()
         guard !chunk.isEmpty else { return }
         let b64 = ApexSttDaemon.encodeFloat32LEBase64(chunk)
