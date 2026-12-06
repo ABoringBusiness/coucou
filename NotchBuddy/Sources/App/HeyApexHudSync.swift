@@ -508,20 +508,11 @@ final class HeyApexHudSync: ObservableObject {
             "atMs": Int64(Date().timeIntervalSince1970 * 1000)
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return false }
-        let tmp = dir.appendingPathComponent(".flow-pill.action.\(UUID().uuidString).tmp")
         do {
-            try data.write(to: tmp, options: .atomic)
-            _ = try FileManager.default.replaceItemAt(actionRequestURL, withItemAt: tmp)
+            try data.write(to: actionRequestURL, options: .atomic)
             return true
         } catch {
-            do {
-                try data.write(to: actionRequestURL, options: .atomic)
-                try? FileManager.default.removeItem(at: tmp)
-                return true
-            } catch {
-                try? FileManager.default.removeItem(at: tmp)
-                return false
-            }
+            return false
         }
     }
 }

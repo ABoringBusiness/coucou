@@ -2251,90 +2251,91 @@ struct FlowPillView: View {
                 }
                 .allowsHitTesting(false)
             )
-            .contextMenu {
-                Section("Bottom Pill Look") {
-                    ForEach(HeyApexPillPolarity.allCases) { pol in
-                        Button {
-                            hudSync.polarity = pol
-                        } label: {
-                            if hudSync.polarity == pol {
-                                Label(pol.label, systemImage: "checkmark")
-                            } else {
-                                Text(pol.label)
-                            }
-                        }
-                    }
-                }
-                Section("Mark Color") {
-                    ForEach(HeyApexMarkTint.allCases) { t in
-                        Button {
-                            model.markTint = t
-                        } label: {
-                            if model.markTint == t {
-                                Label(t.label, systemImage: "checkmark")
-                            } else {
-                                Text(t.label)
-                            }
-                        }
-                    }
-                }
-                Section("HeyApex & Rails") {
-                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .rails }) { mk in
-                        Button {
-                            model.selectMark(mk)
-                        } label: {
-                            if activeMark == mk {
-                                Label(mk.label, systemImage: "checkmark")
-                            } else {
-                                Text(mk.label)
-                            }
-                        }
-                    }
-                }
-                Section("Eyes & Optics") {
-                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .eyes }) { mk in
-                        Button {
-                            model.selectMark(mk)
-                        } label: {
-                            if activeMark == mk {
-                                Label(mk.label, systemImage: "checkmark")
-                            } else {
-                                Text(mk.label)
-                            }
-                        }
-                    }
-                }
-                Section("Signals & Marks") {
-                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .marks }) { mk in
-                        Button {
-                            model.selectMark(mk)
-                        } label: {
-                            if activeMark == mk {
-                                Label(mk.label, systemImage: "checkmark")
-                            } else {
-                                Text(mk.label)
-                            }
-                        }
-                    }
-                }
-                Divider()
-                Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
-                Button("Dictate Hands-Free") { model.dictate?() }
-                Button(model.noteStartedAt == nil ? "Start Meeting Note (⌥M)" : "Stop Meeting Note") {
-                    if HeyApexHost.isDesktopRunning {
-                        triggerRailAction("launch:meeting")
-                    } else {
-                        model.toggleNote?()
-                    }
-                }
-                Divider()
-                if HeyApexHost.isDesktopRunning {
-                    Button("HeyApex Settings… (⌘,)") { triggerRailAction("launch:settings") }
-                }
-                Button("HeyApex Eye Studio…") { model.openHub?() }
-            }
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: look)
             .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 4)
+    }
+
+    @ViewBuilder private var pillContextMenuItems: some View {
+        Section("Bottom Pill Look") {
+            ForEach(HeyApexPillPolarity.allCases) { pol in
+                Button {
+                    hudSync.polarity = pol
+                } label: {
+                    if hudSync.polarity == pol {
+                        Label(pol.label, systemImage: "checkmark")
+                    } else {
+                        Text(pol.label)
+                    }
+                }
+            }
+        }
+        Section("Mark Color") {
+            ForEach(HeyApexMarkTint.allCases) { t in
+                Button {
+                    model.markTint = t
+                } label: {
+                    if model.markTint == t {
+                        Label(t.label, systemImage: "checkmark")
+                    } else {
+                        Text(t.label)
+                    }
+                }
+            }
+        }
+        Section("HeyApex & Rails") {
+            ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .rails }) { mk in
+                Button {
+                    model.selectMark(mk)
+                } label: {
+                    if activeMark == mk {
+                        Label(mk.label, systemImage: "checkmark")
+                    } else {
+                        Text(mk.label)
+                    }
+                }
+            }
+        }
+        Section("Eyes & Optics") {
+            ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .eyes }) { mk in
+                Button {
+                    model.selectMark(mk)
+                } label: {
+                    if activeMark == mk {
+                        Label(mk.label, systemImage: "checkmark")
+                    } else {
+                        Text(mk.label)
+                    }
+                }
+            }
+        }
+        Section("Signals & Marks") {
+            ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .marks }) { mk in
+                Button {
+                    model.selectMark(mk)
+                } label: {
+                    if activeMark == mk {
+                        Label(mk.label, systemImage: "checkmark")
+                    } else {
+                        Text(mk.label)
+                    }
+                }
+            }
+        }
+        Divider()
+        Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
+        Button("Dictate Hands-Free") { model.dictate?() }
+        Button(model.noteStartedAt == nil ? "Start Meeting Note (⌥M)" : "Stop Meeting Note") {
+            if HeyApexHost.isDesktopRunning {
+                triggerRailAction("launch:meeting")
+            } else {
+                model.toggleNote?()
+            }
+        }
+        Divider()
+        if HeyApexHost.isDesktopRunning {
+            Button("HeyApex Settings… (⌘,)") { triggerRailAction("launch:settings") }
+        }
+        Button("HeyApex Eye Studio…") { model.openHub?() }
     }
 
     @ViewBuilder private var pillContent: some View {
@@ -2374,6 +2375,7 @@ struct FlowPillView: View {
             .onTapGesture {
                 triggerRailAction("launch:ask")
             }
+            .contextMenu { pillContextMenuItems }
         } else {
             ZStack {
                 if isGlassDiscMode {
@@ -2400,6 +2402,7 @@ struct FlowPillView: View {
             .onTapGesture {
                 triggerRailAction("launch:ask")
             }
+            .contextMenu { pillContextMenuItems }
         }
     }
 
@@ -2572,6 +2575,7 @@ struct FlowPillView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { pillContextMenuItems }
         .onHover { inside in
             markHovered = inside
             if inside {
@@ -2654,7 +2658,11 @@ struct FlowPillView: View {
     }
 
     private func triggerRailAction(_ actionId: String) {
-        if HeyApexHudSync.sendRailAction(actionId) {
+        model.tooltip = nil
+        model.markPickerOpen = false
+        let sent = HeyApexHudSync.sendRailAction(actionId)
+        appendAppLog("nb.log", "[FlowPill] triggerRailAction: \(actionId) sent=\(sent) desktopRunning=\(HeyApexHost.isDesktopRunning)")
+        if sent {
             if actionId == "launch:board" {
                 NSRunningApplication.runningApplications(withBundleIdentifier: HeyApexHost.desktopBundleID)
                     .first?
@@ -3139,6 +3147,13 @@ final class FlowPillPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, !isKeyWindow {
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
@@ -3334,10 +3349,10 @@ final class FlowPillController {
 
     private func watchMouse() {
         guard mouseMonitors.isEmpty else { return }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown], handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.updateMouse() }
         }) { mouseMonitors.append(global) }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] event in
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown], handler: { [weak self] event in
             MainActor.assumeIsolated { self?.updateMouse() }
             return event
         }) { mouseMonitors.append(local) }
@@ -3458,7 +3473,6 @@ final class FlowPillController {
             backing: .buffered,
             defer: false
         )
-        p.becomesKeyOnlyIfNeeded = true
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
