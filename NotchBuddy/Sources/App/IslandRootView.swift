@@ -587,6 +587,7 @@ struct IslandContentView: View {
 
 struct IslandHeader: View {
     @ObservedObject var state: AppState
+    @State private var pinHovered   = false
     @State private var gearHovered  = false
     @State private var soundHovered = false
     @State private var closeHovered = false
@@ -622,6 +623,19 @@ struct IslandHeader: View {
                 #endif
                 HStack(spacing: 14) {
                     Button(action: {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                            state.isPinned.toggle()
+                        }
+                    }) {
+                        Image(systemName: state.isPinned ? "pin.fill" : "pin")
+                            .font(.system(size: 13.5, weight: state.isPinned ? .semibold : .regular))
+                            .foregroundColor(state.isPinned ? Pace.mint : (pinHovered ? Pace.ink : Pace.ink3))
+                    }
+                    .buttonStyle(.plain)
+                    .help(state.isPinned ? "Unpin island (⌘P)" : "Keep island expanded (⌘P)")
+                    .onHover { pinHovered = $0 }
+
+                    Button(action: {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                             state.view = .settings
                         }
@@ -643,6 +657,7 @@ struct IslandHeader: View {
 
                     if !heldOpen {
                         Button(action: {
+                            if state.isPinned { state.isPinned = false }
                             NotificationCenter.default.post(name: .islandCollapse, object: nil)
                         }) {
                             Image(systemName: "xmark")

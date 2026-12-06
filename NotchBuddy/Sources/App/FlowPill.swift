@@ -311,10 +311,16 @@ final class FlowPillModel: ObservableObject {
 
     static let markDefaultsKey = "heyApexPillMarkKind"
     static let markTintDefaultsKey = "heyApexPillMarkTint"
+    static let pinnedOpenDefaultsKey = "heyApexPillPinnedOpen"
 
     @Published var phase: Phase = .idle
     @Published var noteStartedAt: Date?
     @Published var hovered = false
+    @Published var pinnedOpen: Bool = UserDefaults.standard.bool(forKey: FlowPillModel.pinnedOpenDefaultsKey) {
+        didSet {
+            UserDefaults.standard.set(pinnedOpen, forKey: Self.pinnedOpenDefaultsKey)
+        }
+    }
     @Published var markPickerOpen = false
     @Published var tooltip: String?
     @Published var announcement: FlowAnnouncement?
@@ -1977,7 +1983,8 @@ struct FlowPillView: View {
         case .copied, .failed, .pastedAgain: return .message
         case .idle:
             if model.noteStartedAt != nil { return .note }
-            return model.hovered ? .toolbar : .resting
+            let keepExpanded = model.pinnedOpen || hudSync.counts.pillPinnedOpen
+            return (model.hovered || keepExpanded) ? .toolbar : .resting
         }
     }
 
@@ -1995,14 +2002,29 @@ struct FlowPillView: View {
         hudSync.counts.pillStyle.lowercased()
     }
 
+    private var hasExplicitChromaticSkin: Bool {
+        switch activeSkin {
+        case "white", "clean", "black", "midnight", "apex", "ember", "dusk", "outline", "slate":
+            return true
+        default:
+            return false
+        }
+    }
+
     private var isLiquidGlass: Bool {
         hudSync.isLiquidGlassActive
     }
 
+    private var isFrostedGlassFill: Bool {
+        hudSync.counts.pillFill == "glass"
+    }
+
     private var isLightGlass: Bool {
-        if isLiquidGlass { return false }
         if activeSkin == "clean" || activeSkin == "white" { return true }
-        if activeSkin == "midnight" || activeSkin == "black" || activeSkin == "ember" || activeSkin == "dusk" { return false }
+        if activeSkin == "midnight" || activeSkin == "black" || activeSkin == "apex" || activeSkin == "ember" || activeSkin == "dusk" || activeSkin == "outline" || activeSkin == "slate" {
+            return false
+        }
+        if isLiquidGlass { return false }
         return hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
     }
 
@@ -2010,33 +2032,36 @@ struct FlowPillView: View {
         hudSync.counts.pillFill == "hover" && look == .resting
     }
 
-    private var isGlassDiscMode: Bool {
-        hudSync.counts.pillFill == "glass" && (look == .resting || look == .toolbar)
-    }
-
     private var primaryInk: Color {
-        if activeSkin == "ember" { return .white }
+        if activeSkin == "ember" || activeSkin == "apex" { return .white }
         return isLightGlass
             ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
             : Color(red: 244 / 255, green: 245 / 255, blue: 247 / 255)
     }
 
     private var secondaryInk: Color {
-        isLightGlass
+        if activeSkin == "ember" || activeSkin == "apex" { return Color.white.opacity(0.88) }
+        return isLightGlass
             ? Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
             : Color(red: 196 / 255, green: 200 / 255, blue: 208 / 255)
     }
 
     private var chipHoverFill: Color {
         if activeSkin == "ember" { return Color.black.opacity(0.24) }
+        if activeSkin == "apex" { return Color.white.opacity(0.16) }
         return isLightGlass
             ? Color.black.opacity(0.065)
             : Color.white.opacity(0.10)
     }
 
     private var borderLine: Color {
-        if isHoverOnlyHousing || isGlassDiscMode { return .clear }
-        if activeSkin == "ember" { return .clear }
+        if isHoverOnlyHousing { return .clear }
+        if activeSkin == "ember" || activeSkin == "dusk" || activeSkin == "outline" { return .clear }
+        if activeSkin == "apex" { return Color(red: 92 / 255, green: 242 / 255, blue: 166 / 255).opacity(0.45) }
+        if activeSkin == "slate" { return Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255).opacity(0.28) }
+        if isFrostedGlassFill {
+            return isLightGlass ? Color.white.opacity(0.65) : Color.white.opacity(0.24)
+        }
         return isLightGlass
             ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255).opacity(0.12)
             : Color.white.opacity(0.14)
@@ -2049,8 +2074,8 @@ struct FlowPillView: View {
     }
 
     private var specularTopColor: Color {
-        if isHoverOnlyHousing || isGlassDiscMode { return .clear }
-        return isLightGlass ? Color.white.opacity(0.88) : Color.white.opacity(0.20)
+        if isHoverOnlyHousing { return .clear }
+        return isLightGlass ? Color.white.opacity(0.88) : Color.white.opacity(isFrostedGlassFill ? 0.34 : 0.20)
     }
 
     private var cutoutRingColor: Color {
@@ -2060,18 +2085,26 @@ struct FlowPillView: View {
     }
 
     @ViewBuilder
-    private func stadiumFill(shape: CssStadiumShape) -> some View {
-        if isHoverOnlyHousing || isGlassDiscMode {
-            Color.clear
-        } else if isLiquidGlass {
-            LiquidGlassSurfaceFill(shape: shape, tintOpacity: open ? 0.28 : 0.22, elevated: false)
-        } else if activeSkin == "ember" {
+    private func chromaticSkinFill(shape: CssStadiumShape, alpha: Double) -> some View {
+        if activeSkin == "ember" {
             shape.fill(
                 LinearGradient(
                     colors: [
-                        Color(red: 1.0, green: 45 / 255, blue: 85 / 255),
-                        Color(red: 1.0, green: 106 / 255, blue: 0),
-                        Color(red: 200 / 255, green: 1.0, blue: 0)
+                        Color(red: 1.0, green: 45 / 255, blue: 85 / 255).opacity(alpha),
+                        Color(red: 1.0, green: 106 / 255, blue: 0).opacity(alpha),
+                        Color(red: 200 / 255, green: 1.0, blue: 0).opacity(alpha)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        } else if activeSkin == "apex" {
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 44 / 255, green: 196 / 255, blue: 128 / 255).opacity(alpha),
+                        Color(red: 18 / 255, green: 76 / 255, blue: 52 / 255).opacity(alpha),
+                        Color(red: 11 / 255, green: 19 / 255, blue: 16 / 255).opacity(min(1.0, alpha + 0.08))
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -2079,7 +2112,7 @@ struct FlowPillView: View {
             )
         } else if activeSkin == "dusk" {
             ZStack {
-                shape.fill(Color(red: 15 / 255, green: 15 / 255, blue: 18 / 255))
+                shape.fill(Color(red: 15 / 255, green: 15 / 255, blue: 18 / 255).opacity(alpha))
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
@@ -2093,12 +2126,49 @@ struct FlowPillView: View {
                     lineWidth: 1.6
                 )
             }
+        } else if activeSkin == "outline" {
+            ZStack {
+                shape.fill(Color(red: 20 / 255, green: 20 / 255, blue: 22 / 255).opacity(alpha))
+                shape.strokeBorder(Color(red: 242 / 255, green: 242 / 255, blue: 238 / 255).opacity(0.92), lineWidth: 1.5)
+            }
+        } else if activeSkin == "slate" {
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 36 / 255, green: 43 / 255, blue: 56 / 255).opacity(alpha),
+                        Color(red: 24 / 255, green: 29 / 255, blue: 38 / 255).opacity(alpha)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
         } else if activeSkin == "midnight" || activeSkin == "black" {
-            shape.fill(Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255).opacity(0.95))
+            shape.fill(Color(red: 6 / 255, green: 6 / 255, blue: 8 / 255).opacity(min(1.0, alpha + 0.04)))
         } else if isLightGlass {
-            shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.97 : 0.94))
+            shape.fill(Color.white.opacity(isFrostedGlassFill ? 0.66 : (activeSkin == "clean" || activeSkin == "white" ? 0.97 : 0.92)))
         } else {
-            shape.fill(Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(open ? 0.94 : 0.90))
+            shape.fill(Color(red: 14 / 255, green: 15 / 255, blue: 19 / 255).opacity(isFrostedGlassFill ? 0.56 : (open ? 0.94 : 0.90)))
+        }
+    }
+
+    @ViewBuilder
+    private func stadiumFill(shape: CssStadiumShape) -> some View {
+        if isHoverOnlyHousing {
+            Color.clear
+        } else if isLiquidGlass && !hasExplicitChromaticSkin {
+            LiquidGlassSurfaceFill(
+                shape: shape,
+                tintOpacity: isFrostedGlassFill ? 0.16 : (open ? 0.28 : 0.22),
+                elevated: false
+            )
+        } else if isFrostedGlassFill || (isLiquidGlass && hasExplicitChromaticSkin) {
+            ZStack {
+                LiquidGlassBackdropView(material: isLightGlass ? .sheet : .hudWindow, vibrantDark: !isLightGlass)
+                chromaticSkinFill(shape: shape, alpha: isFrostedGlassFill ? 0.64 : 0.80)
+            }
+            .clipShape(shape)
+        } else {
+            chromaticSkinFill(shape: shape, alpha: 0.95)
         }
     }
 
@@ -2276,7 +2346,7 @@ struct FlowPillView: View {
                     .clipShape(CssStadiumShape(maxRadius: activeRadius))
                     .compositingGroup()
                     .shadow(
-                        color: (isHoverOnlyHousing || isGlassDiscMode)
+                        color: isHoverOnlyHousing
                             ? .clear
                             : (isLightGlass
                                 ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255).opacity(open ? 0.18 : 0.13)
@@ -2287,7 +2357,7 @@ struct FlowPillView: View {
             )
             .overlay(
                 Group {
-                    if isLiquidGlass && !isHoverOnlyHousing && !isGlassDiscMode {
+                    if isLiquidGlass && !isHoverOnlyHousing && activeSkin != "dusk" && activeSkin != "outline" {
                         LiquidGlassBezelOverlay(shape: shape, prominent: open)
                     } else {
                         ZStack {
@@ -2315,6 +2385,18 @@ struct FlowPillView: View {
     }
 
     @ViewBuilder private var pillContextMenuItems: some View {
+        Button {
+            let next = !(model.pinnedOpen || hudSync.counts.pillPinnedOpen)
+            model.pinnedOpen = next
+            _ = HeyApexHudSync.sendRailAction("pill:pinned:\(next ? "true" : "false")")
+        } label: {
+            if model.pinnedOpen || hudSync.counts.pillPinnedOpen {
+                Label("Keep Rail Expanded", systemImage: "checkmark")
+            } else {
+                Text("Keep Rail Expanded")
+            }
+        }
+        Divider()
         Section("Bottom Pill Look") {
             ForEach(HeyApexPillPolarity.allCases) { pol in
                 Button {
@@ -2423,26 +2505,29 @@ struct FlowPillView: View {
         let needsAttention = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
         if hudSync.counts.restStyle == "icons" && !vertical {
-            HStack(spacing: 5) {
-                ForEach([ElectronRailGlyph.meeting, .dispatch, .ask, .sessions, .settings], id: \.self) { g in
-                    ElectronRailIconView(glyph: g, color: secondaryInk.opacity(0.86), size: 13.5)
+            HStack(spacing: 4) {
+                restingIconButton(glyph: .meeting, label: "Meeting") {
+                    if HeyApexHost.isDesktopRunning { triggerRailAction("launch:meeting") } else { model.toggleNote?() }
+                }
+                restingIconButton(glyph: .dispatch, label: "Dispatch") {
+                    triggerRailAction("launch:dispatch")
+                }
+                restingIconButton(glyph: .ask, label: "Ask") {
+                    triggerRailAction("launch:ask")
+                }
+                restingIconButton(glyph: .sessions, label: "Sessions") {
+                    triggerRailAction("launch:sessions")
+                }
+                restingIconButton(glyph: .settings, label: "Settings") {
+                    if HeyApexHost.isDesktopRunning { triggerRailAction("launch:settings") } else { model.openHub?() }
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 6)
             .frame(height: Self.restingHeight)
             .contentShape(Rectangle())
-            .onTapGesture {
-                triggerRailAction("launch:ask")
-            }
             .contextMenu { pillContextMenuItems }
         } else {
             ZStack {
-                if isGlassDiscMode {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.72))
-                        .frame(width: 26, height: 26)
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                }
                 HeyApexVesperMarkView(
                     kind: activeMark,
                     tint: model.markTint,
@@ -2611,11 +2696,7 @@ struct FlowPillView: View {
         } label: {
             let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
-                if isGlassDiscMode {
-                    tile
-                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.74))
-                        .overlay(tile.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                } else if isLiquidGlass && (markHovered || model.markPickerOpen) {
+                if isLiquidGlass && (markHovered || model.markPickerOpen) {
                     LiquidGlassLensTile(cornerRadius: 6, active: true)
                 } else if markHovered || model.markPickerOpen {
                     tile.fill(chipHoverFill)
@@ -2650,6 +2731,16 @@ struct FlowPillView: View {
         }
     }
 
+    private func restingIconButton(glyph: ElectronRailGlyph, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ElectronRailIconView(glyph: glyph, color: primaryInk.opacity(0.88), size: 13.5)
+                .frame(width: 18, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     private func railControl(
         id: String,
         glyph: ElectronRailGlyph,
@@ -2664,11 +2755,7 @@ struct FlowPillView: View {
         return Button(action: action) {
             let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
-                if isGlassDiscMode {
-                    tile
-                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(isHovered ? 0.78 : 0.60))
-                        .overlay(tile.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-                } else if isLiquidGlass && isHovered {
+                if isLiquidGlass && isHovered {
                     LiquidGlassLensTile(cornerRadius: 6, active: true)
                 } else {
                     tile
@@ -2678,7 +2765,7 @@ struct FlowPillView: View {
                 }
                 ElectronRailIconView(
                     glyph: glyph,
-                    color: (isGlassDiscMode ? Color.white : primaryInk).opacity(isHovered ? 1.0 : 0.80),
+                    color: primaryInk.opacity(isHovered ? 1.0 : 0.82),
                     size: 14.5
                 )
             }
@@ -3296,6 +3383,7 @@ final class FlowPillController {
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.updateVisibility()
+                    self?.updateMouse()
                 }
             }
     }
@@ -3466,7 +3554,7 @@ final class FlowPillController {
         } else if model.noteStartedAt != nil {
             length = 190
             thickness = 46
-        } else if model.hovered {
+        } else if model.hovered || model.pinnedOpen || HeyApexHudSync.shared.counts.pillPinnedOpen {
             length = 328
             thickness = 44
         } else {

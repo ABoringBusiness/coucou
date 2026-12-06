@@ -62,6 +62,8 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var restStyle: String = "mark"
     var pillFill: String = "solid"
     var pillStyle: String = "pace"
+    var accent: String = "mint"
+    var pillPinnedOpen: Bool = false
     var markName: String? = nil
     var dictationLanguage: String = "en"
     var dictationAppleFinal: Bool = false
@@ -250,6 +252,21 @@ final class HeyApexHudSync: ObservableObject {
     private var notchWatchSource: (any DispatchSourceFileSystemObject)?
     private var lastSyncedVoiceHold: String?
     private var lastBridgedMarkName: String?
+    private var lastBridgedAccent: String?
+    private var lastBridgedPinnedOpen: Bool?
+
+    static func mapAccentToMarkTint(_ raw: String?) -> HeyApexMarkTint? {
+        guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
+        switch v {
+        case "white": return .white
+        case "mint", "petronas", "emerald", "green": return .mint
+        case "blue", "cyan", "sky": return .cyan
+        case "purple", "violet", "indigo": return .violet
+        case "orange", "amber", "gold": return .amber
+        case "gradient", "iridescent", "rainbow": return .iridescent
+        default: return nil
+        }
+    }
 
     func overrideLocalMark(_ raw: String) {
         var nextCounts = counts
@@ -365,8 +382,37 @@ final class HeyApexHudSync: ObservableObject {
         }
 
         var nextCounts = counts
+        if let rawPol = json["pillPolarity"] as? String,
+           let nextPol = HeyApexPillPolarity.normalize(rawPol),
+           nextPol != polarity {
+            polarity = nextPol
+        }
+        if let pf = json["pillFill"] as? String, !pf.isEmpty {
+            nextCounts.pillFill = pf
+        }
+        if let rs = json["pillRestStyle"] as? String, !rs.isEmpty {
+            nextCounts.restStyle = rs
+        }
         if let ps = json["pillStyle"] as? String, !ps.isEmpty {
             nextCounts.pillStyle = ps
+        }
+        if let ppo = json["pillPinnedOpen"] as? Bool {
+            nextCounts.pillPinnedOpen = ppo
+            if ppo != lastBridgedPinnedOpen {
+                lastBridgedPinnedOpen = ppo
+                if FlowDictation.shared.pill.model.pinnedOpen != ppo {
+                    FlowDictation.shared.pill.model.pinnedOpen = ppo
+                }
+            }
+        }
+        if let acc = json["accent"] as? String, !acc.isEmpty {
+            nextCounts.accent = acc
+            if acc != lastBridgedAccent {
+                lastBridgedAccent = acc
+                if let tint = Self.mapAccentToMarkTint(acc) {
+                    FlowDictation.shared.pill.model.markTint = tint
+                }
+            }
         }
         if let dl = json["dictationLanguage"] as? String, !dl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             nextCounts.dictationLanguage = dl.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -433,11 +479,29 @@ final class HeyApexHudSync: ObservableObject {
         if let rs = json["restStyle"] as? String, !rs.isEmpty {
             nextCounts.restStyle = rs
         }
-        if let pf = json["pillFill"] as? String, !pf.isEmpty {
+        if let pf = (json["pillFill"] as? String) ?? (json["fill"] as? String), !pf.isEmpty {
             nextCounts.pillFill = pf
         }
-        if let ps = json["theme"] as? String, !ps.isEmpty {
+        if let ps = (json["pillStyle"] as? String) ?? (json["theme"] as? String), !ps.isEmpty {
             nextCounts.pillStyle = ps
+        }
+        if let ppo = json["pillPinnedOpen"] as? Bool {
+            nextCounts.pillPinnedOpen = ppo
+            if ppo != lastBridgedPinnedOpen {
+                lastBridgedPinnedOpen = ppo
+                if FlowDictation.shared.pill.model.pinnedOpen != ppo {
+                    FlowDictation.shared.pill.model.pinnedOpen = ppo
+                }
+            }
+        }
+        if let acc = json["accent"] as? String, !acc.isEmpty {
+            nextCounts.accent = acc
+            if acc != lastBridgedAccent {
+                lastBridgedAccent = acc
+                if let tint = Self.mapAccentToMarkTint(acc) {
+                    FlowDictation.shared.pill.model.markTint = tint
+                }
+            }
         }
         if let mn = json["markName"] as? String, !mn.isEmpty, mn != lastBridgedMarkName {
             let wasInitialRead = (lastBridgedMarkName == nil)

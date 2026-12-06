@@ -324,8 +324,12 @@ final class IslandWindowController: NSWindowController {
             self?.fsm.greetComplete()
         }
 
-        // An approval, or an email prepared by voice, stays open until I click.
-        fsm.isHeldOpen = { AppState.shared.pendingApproval != nil || AppState.shared.voiceMailDraft != nil }
+        // Pinned island, pending approval, or voice-prepared mail draft stays open until dismissed or unpinned.
+        fsm.isHeldOpen = {
+            AppState.shared.isPinned
+                || AppState.shared.pendingApproval != nil
+                || AppState.shared.voiceMailDraft != nil
+        }
 
         // Voice: wake phrase detected → open listening island
         #if !APPSTORE
