@@ -15,7 +15,10 @@ enum HeyApexHost {
     }
 
     static var preferElectronPill: Bool {
-        UserDefaults.standard.bool(forKey: preferElectronPillKey)
+        if let explicit = UserDefaults.standard.object(forKey: preferElectronPillKey) as? Bool {
+            return explicit
+        }
+        return true
     }
 
     static var isDesktopRunning: Bool {
