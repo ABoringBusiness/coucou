@@ -111,6 +111,11 @@ struct HeyApexPillTests {
         check(pillSrc.contains("LaserSilkWaveView"), "FlowPill keeps LaserSilkWaveView available for Studio Telemetry Blade")
         check(!pillSrc.contains("FlowMochiView"), "Stock Coucou Mochi removed from FlowPill")
         check(pillSrc.contains("preferElectronPill && isDesktopRunning"), "HeyApex Eye owns idle bottom pill by default even when Desktop runs")
+        check(pillSrc.contains("final class FlowPillPanel: NSPanel"), "FlowPill uses FlowPillPanel with canBecomeKey for first-click nonactivating delivery")
+        check(pillSrc.contains("final class FirstMouseHostingView"), "FlowPill uses FirstMouseHostingView accepting first mouse clicks")
+        check(pillSrc.contains("p.becomesKeyOnlyIfNeeded = true"), "FlowPillPanel sets becomesKeyOnlyIfNeeded so clicks never steal app focus")
+        check(pillSrc.contains("enum HeyApexMarkTint"), "FlowPill supports iridescent Aurora and custom tint swatches")
+        check(pillSrc.contains("hasLiveElectronPillWindow"), "FlowPill verifies live Electron floating pill window before yielding slot")
 
         let hubHomeSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowHubHome.swift"), encoding: .utf8)
         check(hubHomeSrc.contains("telemetryBlade"), "FlowHubHome renders sleek horizontal Obsidian Telemetry Blade")

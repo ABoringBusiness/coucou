@@ -35,7 +35,14 @@ struct ClaudePlanCardView: View {
             .padding(.trailing, 36)
 
             // Gauge rows
-            VStack(alignment: .leading, spacing: 5) {
+            #if !APPSTORE
+            let rowSpacing: CGFloat = codexRow ? 3 : 5
+            let topPad: CGFloat = codexRow ? 4 : 8
+            #else
+            let rowSpacing: CGFloat = 5
+            let topPad: CGFloat = 8
+            #endif
+            VStack(alignment: .leading, spacing: rowSpacing) {
                 GaugeRowView(label: String(localized: "plan.5hours"), window: usage?.fiveHour, now: now)
                 GaugeRowView(label: String(localized: "plan.week"),   window: usage?.sevenDay,  now: now, weekly: true)
                 #if !APPSTORE
@@ -51,7 +58,7 @@ struct ClaudePlanCardView: View {
                 }
                 #endif
             }
-            .padding(.top, 8)
+            .padding(.top, topPad)
             .padding(.leading, 108)
             .padding(.trailing, 12)
         }

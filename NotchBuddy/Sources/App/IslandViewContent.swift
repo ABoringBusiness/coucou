@@ -732,6 +732,19 @@ private func openClaudeDesktopApp() {
     }
 }
 
+@MainActor
+private func openWindowOnPillClick(_ task: AgentTask, state: AppState) {
+    guard state.clickOpensWindow, task.source != .n8n, state.pendingApproval?.pillId != task.id else { return }
+    if task.id == "agent_claude-desktop" {
+        openClaudeDesktopApp()
+    } else {
+        #if !APPSTORE
+        openSessionApp(task)
+        #endif
+    }
+    NotificationCenter.default.post(name: .islandCollapse, object: nil)
+}
+
 // MARK: - Finished
 
 struct FinishedView: View {
@@ -1533,6 +1546,10 @@ struct PromptView: View {
         .onReceive(NotificationCenter.default.publisher(for: .islandSendMessage)) { _ in
             guard state.view == .prompt else { return }
             sendMessage()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .focusPromptInput)) { _ in
+            guard state.view == .prompt else { return }
+            focused = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .islandNewConversation)) { _ in
             guard state.view == .prompt else { return }
@@ -4204,6 +4221,7 @@ struct AgentPillsView: View {
                             swapping = true
                             state.setFocus(task.id)
                             SoundEngine.shared.play("blip")
+                            openWindowOnPillClick(task, state: state)
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { swapping = false }
                         }
                     }
@@ -4213,6 +4231,7 @@ struct AgentPillsView: View {
                         swapping = true
                         state.setFocus(task.id)
                         SoundEngine.shared.play("blip")
+                        openWindowOnPillClick(task, state: state)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { swapping = false }
                     }
                     #endif

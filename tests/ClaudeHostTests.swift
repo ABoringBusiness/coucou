@@ -20,6 +20,10 @@ enum ClaudeHostTests {
         check("cmux: bundle id wins over TERM_PROGRAM=ghostty",
               ClaudeHost.terminal(termProgram: "ghostty", bundleId: "com.cmuxterm.app")?.name == "cmux")
         check("Orca by bundle id", ClaudeHost.terminal(termProgram: "", bundleId: "com.stablyai.orca")?.name == "Orca")
+        check("Maestri by bundle id", ClaudeHost.terminal(termProgram: "", bundleId: "com.evercraftlabs.Maestro")?.name == "Maestri")
+        check("Maestri by TERM_PROGRAM", ClaudeHost.terminal(termProgram: "Maestri", bundleId: "")?.name == "Maestri")
+        check("Conductor by bundle id", ClaudeHost.terminal(termProgram: "", bundleId: "com.conductor.app")?.name == "Conductor")
+        check("T3 Code by bundle id", ClaudeHost.terminal(termProgram: "", bundleId: "com.t3tools.t3code")?.name == "T3 Code")
         check("VS Code → nil", ClaudeHost.terminal(termProgram: "vscode", bundleId: "com.microsoft.VSCode") == nil)
         check("Cursor → nil", ClaudeHost.terminal(termProgram: "vscode", bundleId: "com.todesktop.230313mzl4w4u92") == nil)
         check("unknown → nil", ClaudeHost.terminal(termProgram: "", bundleId: "com.example.app") == nil)

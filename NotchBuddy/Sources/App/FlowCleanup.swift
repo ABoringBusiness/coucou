@@ -88,6 +88,40 @@ enum FlowCleanup {
         }
     }
 
+    static func rework(_ text: String, system: String) async -> String? {
+        guard let key = KeychainStore.shared.get("anthropic-api-key"), !key.isEmpty,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue(key, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        let body: [String: Any] = [
+            "model": model,
+            "max_tokens": 4096,
+            "temperature": 0.2,
+            "system": system,
+            "messages": [["role": "user", "content": "<dictation>\n\(text)\n</dictation>"]],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        request.httpBody = data
+        do {
+            let (reply, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: reply) as? [String: Any],
+                  let content = json["content"] as? [[String: Any]] else { return nil }
+            let out = content.compactMap { $0["text"] as? String }.joined()
+                .replacingOccurrences(of: "<dictation>", with: "")
+                .replacingOccurrences(of: "</dictation>", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return out.isEmpty ? nil : out
+        } catch {
+            appendAppLog("nb.log", "[Flow] rework skipped: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// Counted in characters, not words: Chinese or Japanese have no spaces, and a prompt is longer
     /// than what was said.
     static func plausibleTransform(_ out: String, from text: String, prompt: Bool) -> Bool {

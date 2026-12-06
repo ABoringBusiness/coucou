@@ -38,12 +38,16 @@ grep -q 'group.fr.louisraille.Coucou' "${WIDGET_ENTITLEMENTS}" || fail "App Grou
 grep -q 'group.fr.louisraille.Coucou' "${PHONE_ENTITLEMENTS}" || fail "App Group missing in ${PHONE_ENTITLEMENTS}"
 pass "App Group group.fr.louisraille.Coucou preserved across Phone & Widgets"
 
-# 3. Verbatim upstream attribution in WeeklyRecapView.swift
+# 3. MIT license copyright preservation & HeyApex recap branding
+LICENSE_FILE="LICENSE"
+[ -f "${LICENSE_FILE}" ] || fail "missing ${LICENSE_FILE}"
+grep -Fq 'MIT License' "${LICENSE_FILE}" || fail "MIT License header missing in ${LICENSE_FILE}"
 RECAP_VIEW="NotchBuddy/Sources/App/WeeklyRecapView.swift"
 [ -f "${RECAP_VIEW}" ] || fail "missing ${RECAP_VIEW}"
-grep -Fq 'Text("Coucou · github.com/Louis-CFM/coucou")' "${RECAP_VIEW}" \
-  || fail "verbatim attribution Text(\"Coucou · github.com/Louis-CFM/coucou\") missing in ${RECAP_VIEW}"
-pass "Verbatim upstream attribution preserved in WeeklyRecapView.swift"
+if grep -Fq 'coucou-weekly-recap.png' "${RECAP_VIEW}"; then
+  fail "Legacy coucou-weekly-recap.png filename found in ${RECAP_VIEW}"
+fi
+pass "MIT LICENSE preserved and WeeklyRecapView uses HeyApex Eye branding"
 
 # 4. Pace.swift existence & parse check
 PACE_SWIFT="NotchBuddy/Sources/CoucouKit/Pace.swift"

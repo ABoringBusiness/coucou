@@ -63,6 +63,19 @@ enum ApprovalQueueTests {
         _ = same.enqueue(entry(1)); _ = same.enqueue(entry(2, tool: "Edit"))
         precondition(!same.hasMixedSources)
 
+        // Post-timeout waiting badge: timedOut keeps session tracked until resolved by Stop/PostToolUse
+        var tq = ApprovalQueue()
+        let t1 = entry(10, session: "s-timeout", pill: "integration_claude", tool: "Bash", key: "{\"command\":\"npm test\"}")
+        precondition(tq.enqueue(t1) == .accepted)
+        _ = tq.remove(id: t1.id)
+        tq.markTimedOut(pillId: t1.pillId, sessionKey: t1.sessionId)
+        precondition(tq.isEmpty && tq.hasTimedOut(forPill: "integration_claude"))
+        precondition(tq.timedOutSessions(forPill: "integration_claude") == ["s-timeout"])
+        precondition(!tq.hasTimedOut(forPill: "agent_codex"))
+        precondition(!tq.clearTimedOut(byEvent: "PreToolUse", pillId: "integration_claude", sessionKey: "s-timeout"))
+        precondition(tq.clearTimedOut(byEvent: "PostToolUse", pillId: "integration_claude", sessionKey: "s-timeout"))
+        precondition(!tq.hasTimedOut(forPill: "integration_claude"))
+
         print("pass")
     }
 }

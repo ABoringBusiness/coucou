@@ -21,11 +21,11 @@ enum WakePhrase {
     /// preserving the original casing and punctuation of the command portion.
     ///
     /// Accepted patterns (case-insensitive, after phonetic normalisation):
-    /// - "ok coucou" and variants: "okay coucou", "ok cuckoo", "ok kuku", "ok cou cou" …
-    /// - "hey coucou"
+    /// - "hey apex" and variants: "hey aypex", "hey eyepex", "heyapex", "hey a pex" …
+    /// - "ok apex" and variants: "okay apex", "okapex", "ok a pex" …
     ///
-    /// Word-boundary search means "euh ok coucou add" matches and returns "add".
-    /// Standalone "coucou" never matches (no preceding "ok"/"hey").
+    /// Word-boundary search means "uh hey apex add" matches and returns "add".
+    /// Standalone "apex" never matches (no preceding "hey"/"ok").
     static func split(_ raw: String) -> SplitResult {
         // Split original into whitespace-separated tokens (punctuation stays attached to words)
         let originalWords = raw.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
@@ -35,12 +35,13 @@ enum WakePhrase {
         let normWords = originalWords.map(normWord)
 
         // Wake phrase patterns (normalised).
-        // "ok cou cou" handled as a 3-token pattern in case the STT splits it.
         let patterns: [[String]] = [
-            ["ok",  "coucou"],
-            ["ok",  "cou", "cou"],
-            ["hey", "coucou"],
-            ["hey", "cou", "cou"],
+            ["hey", "apex"],
+            ["hey", "a", "pex"],
+            ["ok",  "apex"],
+            ["ok",  "a", "pex"],
+            ["heyapex"],
+            ["okapex"],
         ]
 
         // Find LAST occurrence of any pattern
@@ -86,11 +87,12 @@ enum WakePhrase {
     /// Normalise a single word token for wake-phrase matching.
     private static func normWord(_ w: String) -> String {
         var t = normalise(w)
+        if t == "okay" { return "ok" }
+        if t == "okayapex" { return "okapex" }
         t = t
-            .replacingOccurrences(of: "cuckoo", with: "coucou")
-            .replacingOccurrences(of: "kuku",   with: "coucou")
-            .replacingOccurrences(of: "kucou",  with: "coucou")
-            .replacingOccurrences(of: "okay",   with: "ok")
+            .replacingOccurrences(of: "aypex",  with: "apex")
+            .replacingOccurrences(of: "eyepex", with: "apex")
+            .replacingOccurrences(of: "apeks",  with: "apex")
         return t
     }
 }

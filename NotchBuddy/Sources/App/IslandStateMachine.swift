@@ -155,11 +155,12 @@ final class IslandStateMachine {
     /// The app expanded the island externally (hookExpand for an alert).
     /// Cancel timers and sync state to `.home` without firing `onTransition`, so the
     /// next hover/mouseLeft behave correctly instead of collapsing the island.
-    func openedExternally() {
+    func openedExternally(autoClose: Bool = false) {
         cancelTimers()
         openedByHover = false
-        guard state != .home && state != .coucou else { return }
+        guard state != .coucou else { return }
         state = .home
+        if autoClose, isHeldOpen?() != true { scheduleHomeCollapse() }
     }
 
     /// The app folded the island itself (Escape, Settings, OK button, auto-close).

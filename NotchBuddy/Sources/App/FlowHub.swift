@@ -6,12 +6,13 @@ import SwiftUI
 /// The pages of the Coucou window: Flow (the dictation, the Notetaker) and the notch's settings.
 enum HubPage: String, CaseIterable, Identifiable {
     case dictation, notes, insights, dictionary, snippets, styles, settings
+    case captures, clips, teammates
     case general, pills, agents, chat, integrations, voice, shortcuts
 
     var id: String { rawValue }
 
-    static let flowPages: [HubPage] = [.dictation, .notes, .insights, .dictionary, .snippets, .styles, .settings]
-    static let notchPages: [HubPage] = [.general, .pills, .agents, .chat, .integrations, .voice, .shortcuts]
+    static let flowPages: [HubPage] = [.dictation, .notes, .insights, .dictionary, .snippets, .styles, .settings, .captures, .clips]
+    static let notchPages: [HubPage] = [.general, .pills, .agents, .teammates, .chat, .integrations, .voice, .shortcuts]
 
     /// The section of Settings this page shows, for the notch's pages.
     var settingsSection: String? {
@@ -41,6 +42,9 @@ enum HubPage: String, CaseIterable, Identifiable {
         case .snippets:     return "Snippets"
         case .styles:       return "Tone"
         case .settings:     return "Dictation"
+        case .captures:     return "Screenshots"
+        case .clips:        return "Copies"
+        case .teammates:    return "Teammates"
         case .agents:       return "Sessions"
         case .pills:        return "Modules"
         case .chat:         return "Quick Ask"
@@ -60,6 +64,9 @@ enum HubPage: String, CaseIterable, Identifiable {
         case .snippets:   return "bolt"
         case .styles:     return "textformat"
         case .settings:   return "slider.horizontal.3"
+        case .captures:   return "photo.on.rectangle"
+        case .clips:      return "doc.on.clipboard"
+        case .teammates:  return "person.2.badge.gearshape"
         case .general:      return "gearshape"
         case .pills:        return "square.grid.2x2"
         case .agents:       return "terminal"
@@ -324,6 +331,9 @@ struct FlowHubView: View {
         case .snippets:   HubSnippetsPage()
         case .styles:     HubStylesPage(router: router)
         case .settings:   HubSettingsPage()
+        case .captures:   HubCapturesPage()
+        case .clips:      HubClipsPage()
+        case .teammates:  HubTeammatesPage()
         default:
             if let section = router.page.settingsSection {
                 VStack(alignment: .leading, spacing: 0) {
@@ -347,7 +357,8 @@ private struct HubSidebar: View {
     @State private var desktopRunning = HeyApexHost.isDesktopRunning
 
     private static let voicePages: [HubPage] = [.dictation, .notes, .insights, .dictionary, .snippets, .styles, .settings]
-    private static let agentPages: [HubPage] = [.agents, .chat, .pills]
+    private static let memoryPages: [HubPage] = [.clips, .captures]
+    private static let agentPages: [HubPage] = [.agents, .teammates, .chat, .pills]
     private static let surfacePages: [HubPage] = [.voice, .integrations, .shortcuts, .general]
 
     var body: some View {
@@ -379,6 +390,7 @@ private struct HubSidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     spineGroup("VOICE", pages: Self.voicePages)
+                    spineGroup("MEMORY", pages: Self.memoryPages)
                     spineGroup("AGENTS", pages: Self.agentPages)
                     spineGroup("SURFACE", pages: Self.surfacePages)
                 }

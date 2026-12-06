@@ -20,7 +20,7 @@ enum CodexPlanGauge {
 
     static func codexExecutable() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        var candidates = [
+        let candidates = [
             "\(home)/.local/bin/codex",
             "/opt/homebrew/bin/codex",
             "/usr/local/bin/codex",
@@ -29,13 +29,11 @@ enum CodexPlanGauge {
             "\(home)/.bun/bin/codex",
             "\(home)/Library/pnpm/codex",
         ]
-        // nvm: one bin folder per Node version, newest first.
-        let nvmNode = "\(home)/.nvm/versions/node"
-        if let versions = try? FileManager.default.contentsOfDirectory(atPath: nvmNode) {
-            let sorted = versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            candidates += sorted.map { "\(nvmNode)/\($0)/bin/codex" }
+        if let found = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            return found
         }
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+        let nvmDir = ProcessInfo.processInfo.environment["NVM_DIR"] ?? "\(home)/.nvm"
+        return NvmBinaryLocator.find("codex", nvmDir: nvmDir)
     }
 
     /// Runs `codex app-server` and asks for `account/rateLimits/read`. nil if Codex is missing or not signed in.
@@ -65,7 +63,7 @@ enum CodexPlanGauge {
         defer { timeout.cancel() }
 
         let requests = [
-            #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"coucou","version":"1"}}}"#,
+            #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"heyapex","version":"1"}}}"#,
             #"{"method":"initialized"}"#,
             #"{"id":2,"method":"account/rateLimits/read"}"#,
         ]

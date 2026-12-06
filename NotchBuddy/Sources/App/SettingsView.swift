@@ -370,6 +370,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Open on hover (3s hold)", isOn: $state.openOnHover)
                     .help("Holding the pointer on the island for 3 seconds opens it; clicking opens immediately.")
+                Toggle("Clicking an agent opens its window", isOn: $state.clickOpensWindow)
+                    .help("A click on a session's pill brings its terminal or editor forward, as Open terminal does.")
                 HStack(spacing: 8) {
                     Text("Close after")
                     TextField("60", value: $state.autoCloseInterval, format: .number)
@@ -574,7 +576,7 @@ struct SettingsView: View {
                     .foregroundColor(state.activeIntegrations.count >= 4 ? Pace.hold : .secondary)
 
                 Picker(String(localized: "settings.main-pill"), selection: $state.mainPillId) {
-                    ForEach(PillCatalog.available.filter { $0.category == .workspace && !$0.comingSoon }, id: \.id) { def in
+                    ForEach(PillCatalog.available.filter { $0.canBeMain }, id: \.id) { def in
                         Text(def.name).tag(def.id)
                     }
                 }

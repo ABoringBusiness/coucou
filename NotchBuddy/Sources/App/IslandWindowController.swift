@@ -658,8 +658,14 @@ final class IslandWindowController: NSWindowController {
             }
 
         case .openChat:
-            islandPanel.makeKey()
+            islandPanel.ignoresMouseEvents = false
+            fsm.openedExternally()
             expand(to: .prompt)
+            islandPanel.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.async { [weak self] in
+                self?.islandPanel.makeKey()
+                NotificationCenter.default.post(name: .focusPromptInput, object: nil)
+            }
 
         case .goToAlert:
             if state.pendingApproval != nil {
@@ -718,6 +724,12 @@ final class IslandWindowController: NSWindowController {
             #if !APPSTORE
             appendAppLog("nb.log", "[Capture] shortcut pressed")
             ScreenCapture.shared.begin()
+            #endif
+
+        case .quickScreenshot:
+            #if !APPSTORE
+            appendAppLog("nb.log", "[Screenshot] ⌘⇧2 shortcut pressed")
+            QuickScreenshot.shared.take()
             #endif
         }
     }
@@ -867,7 +879,7 @@ final class IslandWindowController: NSWindowController {
         // Hook server expand requests (alerts only)
         NotificationCenter.default.addObserver(forName: .hookExpand, object: nil, queue: .main) { [weak self] note in
             guard let self, let view = note.object as? IslandView else { return }
-            self.fsm.openedExternally()
+            self.fsm.openedExternally(autoClose: view != .approval && view != .question)
             self.expand(to: view)
         }
 
@@ -2016,6 +2028,7 @@ extension Notification.Name {
     static let islandCollapse      = Notification.Name("notchBuddy.islandCollapse")
     static let voiceShowMailCard   = Notification.Name("notchBuddy.voiceShowMailCard")
     static let islandSendMessage   = Notification.Name("notchBuddy.islandSendMessage")
+    static let focusPromptInput    = Notification.Name("notchBuddy.focusPromptInput")
     static let islandNewConversation = Notification.Name("notchBuddy.islandNewConversation")
     static let islandToggleDiff           = Notification.Name("notchBuddy.islandToggleDiff")
     static let islandActivateCardSelection = Notification.Name("notchBuddy.islandActivateCardSelection")

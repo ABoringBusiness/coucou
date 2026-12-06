@@ -187,7 +187,7 @@ final class WakeSpotter: @unchecked Sendable {
                     let words = WakePhrase.normalise(transcript).split(separator: " ")
                     maxWords = max(maxWords, words.count)
                     if words.contains(where: { w in
-                        ["cou", "kou", "kuku", "cuck", "koukou", "coco"].contains { w.contains($0) }
+                        ["apex", "aypex", "eyepex", "heyapex", "okapex"].contains { w.contains($0) }
                     }) { nearWake = true }
                     let r = WakePhrase.split(transcript)
                     if r.matched {

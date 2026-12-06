@@ -272,6 +272,12 @@ struct HubHeroTheme {
             return .init(color: Pace.think, cast: [m("#A77CFF", 60, 0.25, outfit: .sunglasses), m("#F4F4F6", 48, 0.7, outfit: .bow), m("#3E8BFF", 42, 1, outfit: .partyHat)])
         case .settings:
             return .init(color: Pace.ink3, cast: [m("#F4F4F6", 56, 0.3), m("#9696A0", 46, 0.95, state: .sleeping, roams: false)])
+        case .captures:
+            return .init(color: Pace.act, cast: [m("#3E8BFF", 56, 0.2), m("#34D399", 46, 0.8)])
+        case .clips:
+            return .init(color: Pace.mint, cast: [m("#34D399", 56, 0.25), m("#F4F4F6", 46, 0.85)])
+        case .teammates:
+            return .init(color: Pace.think, cast: [m("#A77CFF", 56, 0.2, state: .working, roams: false), m("#34D399", 48, 0.8)])
         case .general:
             return .init(color: Pace.ink3, cast: [m("#F4F4F6", 60, 0.4, outfit: .scarf), m("#34D399", 46, 0.85)])
         case .pills:

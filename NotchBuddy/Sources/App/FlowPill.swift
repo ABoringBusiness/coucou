@@ -128,6 +128,61 @@ enum HeyApexMarkCategory: String, CaseIterable, Identifiable {
     }
 }
 
+enum HeyApexMarkTint: String, CaseIterable, Identifiable {
+    case iridescent
+    case white
+    case mint
+    case cyan
+    case violet
+    case amber
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .iridescent: return "Aurora"
+        case .white:      return "Pure White"
+        case .mint:       return "Emerald Mint"
+        case .cyan:       return "Electric Cyan"
+        case .violet:     return "Violet"
+        case .amber:      return "Solar Amber"
+        }
+    }
+
+    var primaryColor: Color {
+        switch self {
+        case .iridescent: return Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255)
+        case .white:      return .white
+        case .mint:       return Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+        case .cyan:       return Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255)
+        case .violet:     return Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255)
+        case .amber:      return Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255)
+        }
+    }
+
+    var secondaryColor: Color {
+        switch self {
+        case .iridescent: return Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+        case .white:      return Color.white.opacity(0.74)
+        case .mint:       return Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255).opacity(0.84)
+        case .cyan:       return Color(red: 14 / 255, green: 165 / 255, blue: 233 / 255).opacity(0.84)
+        case .violet:     return Color(red: 139 / 255, green: 92 / 255, blue: 246 / 255).opacity(0.84)
+        case .amber:      return Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.84)
+        }
+    }
+
+    var tertiaryColor: Color {
+        switch self {
+        case .iridescent: return Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255)
+        case .white:      return Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)
+        case .mint:       return Color(red: 167 / 255, green: 243 / 255, blue: 208 / 255)
+        case .cyan:       return Color(red: 186 / 255, green: 230 / 255, blue: 253 / 255)
+        case .violet:     return Color(red: 221 / 255, green: 214 / 255, blue: 254 / 255)
+        case .amber:      return Color(red: 253 / 255, green: 230 / 255, blue: 138 / 255)
+        }
+    }
+}
+
 enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
     case vesper = "vesper"
     case nova = "nova"
@@ -255,6 +310,7 @@ final class FlowPillModel: ObservableObject {
     }
 
     static let markDefaultsKey = "heyApexPillMarkKind"
+    static let markTintDefaultsKey = "heyApexPillMarkTint"
 
     @Published var phase: Phase = .idle
     @Published var noteStartedAt: Date?
@@ -278,6 +334,18 @@ final class FlowPillModel: ObservableObject {
     }() {
         didSet {
             UserDefaults.standard.set(markKind.rawValue, forKey: Self.markDefaultsKey)
+        }
+    }
+
+    @Published var markTint: HeyApexMarkTint = {
+        if let raw = UserDefaults.standard.string(forKey: FlowPillModel.markTintDefaultsKey),
+           let parsed = HeyApexMarkTint(rawValue: raw) {
+            return parsed
+        }
+        return .iridescent
+    }() {
+        didSet {
+            UserDefaults.standard.set(markTint.rawValue, forKey: Self.markTintDefaultsKey)
         }
     }
 
@@ -428,6 +496,7 @@ extension HeyApexGlassBackdrop {
 
 struct HeyApexVesperMarkView: View {
     var kind: HeyApexPillMarkKind = .vesper
+    var tint: HeyApexMarkTint = .iridescent
     var animated: Bool
     var size: CGFloat = 20
     var approvalTone: Bool = false
@@ -460,22 +529,34 @@ struct HeyApexVesperMarkView: View {
                 let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
                 let fg: Color
                 let fgSoft: Color
+                let fgAlt: Color
                 let coreHighlight: Color
                 if approvalTone {
                     fg = Color(red: 255 / 255, green: 190 / 255, blue: 52 / 255)
-                    fgSoft = Color(red: 255 / 255, green: 158 / 255, blue: 44 / 255).opacity(0.72)
+                    fgSoft = Color(red: 255 / 255, green: 158 / 255, blue: 44 / 255).opacity(0.76)
+                    fgAlt = Color(red: 255 / 255, green: 122 / 255, blue: 69 / 255)
                     coreHighlight = Color.white
-                } else if isLight {
+                } else if isLight && tint == .white {
                     fg = Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
                     fgSoft = Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255).opacity(0.74)
+                    fgAlt = Color(red: 39 / 255, green: 39 / 255, blue: 42 / 255)
+                    coreHighlight = Color.white
+                } else if tint == .iridescent {
+                    fg = isLight
+                        ? Color(red: 14 / 255, green: 116 / 255, blue: 144 / 255)
+                        : Color(red: 236 / 255, green: 252 / 255, blue: 255 / 255)
+                    fgSoft = Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255)
+                    fgAlt = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
                     coreHighlight = Color.white
                 } else {
-                    fg = Color.white
-                    fgSoft = Color.white.opacity(0.72)
+                    fg = tint.primaryColor
+                    fgSoft = tint.secondaryColor
+                    fgAlt = tint.tertiaryColor
                     coreHighlight = Color.white
                 }
                 Self.dispatchDraw(
                     kind: kind,
+                    tint: tint,
                     context: &context,
                     size: canvasSize,
                     t: t,
@@ -483,6 +564,7 @@ struct HeyApexVesperMarkView: View {
                     isLight: isLight,
                     fg: fg,
                     fgSoft: fgSoft,
+                    fgAlt: fgAlt,
                     coreHighlight: coreHighlight
                 )
             }
@@ -494,6 +576,7 @@ struct HeyApexVesperMarkView: View {
 
     private static func dispatchDraw(
         kind: HeyApexPillMarkKind,
+        tint: HeyApexMarkTint,
         context: inout GraphicsContext,
         size: CGSize,
         t: Double,
@@ -501,29 +584,30 @@ struct HeyApexVesperMarkView: View {
         isLight: Bool,
         fg: Color,
         fgSoft: Color,
+        fgAlt: Color,
         coreHighlight: Color
     ) {
         switch kind {
         case .vesper:
-            drawVesperFluidTorus(context: &context, size: size, t: t, approval: approval, isLight: isLight)
+            drawVesperFluidTorus(context: &context, size: size, t: t, approval: approval, isLight: isLight, tint: tint)
         case .nova:
-            drawNovaSphere(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+            drawNovaSphere(context: &context, size: size, t: t, approval: approval, isLight: isLight, tint: tint, fg: fg, fgSoft: fgSoft)
         case .velocityRail:
-            drawVelocityRail(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+            drawVelocityRail(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgAlt : fg, fgSoft: fgSoft, highlight: coreHighlight)
         case .dualTorque:
-            drawDualTorque(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+            drawDualTorque(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgAlt : fg, fgSoft: fgSoft, highlight: coreHighlight)
         case .swoop:
-            drawSwoop(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft, highlight: coreHighlight)
+            drawSwoop(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg, fgSoft: fgAlt, highlight: coreHighlight)
         case .apexEye:
-            drawApexEye(context: &context, size: size, t: t, fg: fg, isLight: isLight)
+            drawApexEye(context: &context, size: size, t: t, fg: fg, irisColor: fgSoft, isLight: isLight)
         case .eyes:
             drawEyes(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
         case .walle:
             drawWalle(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft, highlight: coreHighlight)
         case .eve:
-            drawEve(context: &context, size: size, t: t, fg: fg, highlight: coreHighlight, isLight: isLight)
+            drawEve(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg, highlight: coreHighlight, isLight: isLight)
         case .cozmo:
-            drawCozmo(context: &context, size: size, t: t, fg: fg)
+            drawCozmo(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgAlt : fg)
         case .minimal:
             drawMinimal(context: &context, size: size, t: t, fg: fg)
         case .reticle:
@@ -531,33 +615,33 @@ struct HeyApexVesperMarkView: View {
         case .aperture:
             drawAperture(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
         case .presence:
-            drawPresence(context: &context, size: size, t: t, fg: fg, highlight: coreHighlight, isLight: isLight)
+            drawPresence(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg, highlight: coreHighlight, isLight: isLight)
         case .apex:
             drawApex(context: &context, size: size, t: t, fg: fg)
         case .pulse:
-            drawPulse(context: &context, size: size, t: t, fg: fg)
+            drawPulse(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgAlt : fg)
         case .wave:
-            drawWave(context: &context, size: size, t: t, fg: fg)
+            drawWave(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg)
         case .quiet:
             drawQuiet(context: &context, size: size, t: t, fg: fg)
         case .ember:
             drawEmber(context: &context, size: size, t: t, fg: fg, isLight: isLight)
         case .comet:
-            drawComet(context: &context, size: size, t: t, fg: fg)
+            drawComet(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg)
         case .orbit:
             drawOrbit(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
         case .radar:
-            drawRadar(context: &context, size: size, t: t, fg: fg)
+            drawRadar(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgAlt : fg)
         case .rings:
             drawRings(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
         case .cluster:
-            drawCluster(context: &context, size: size, t: t, fg: fg)
+            drawCluster(context: &context, size: size, t: t, fg: tint == .iridescent && !approval ? fgSoft : fg)
         case .icons:
             drawIcons(context: &context, size: size, t: t, fg: fg)
         }
     }
 
-    static func drawVesperFluidTorus(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool = false, isLight: Bool = false) {
+    static func drawVesperFluidTorus(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool = false, isLight: Bool = false, tint: HeyApexMarkTint = .iridescent) {
         let cx = size.width * 0.5
         let cy = size.height * 0.5
         let maxR = min(size.width, size.height) * 0.45
@@ -570,24 +654,40 @@ struct HeyApexVesperMarkView: View {
                 Gradient.Stop(color: Color(red: 255 / 255, green: 122 / 255, blue: 69 / 255).opacity(0.92), location: 0.55),
                 Gradient.Stop(color: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.96), location: 1.0)
             ]
-        } else if isLight {
-            stops = [
-                Gradient.Stop(color: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255).opacity(0.96), location: 0.0),
-                Gradient.Stop(color: Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255).opacity(0.84), location: 0.52),
-                Gradient.Stop(color: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.94), location: 1.0)
-            ]
-        } else {
+        } else if tint == .iridescent {
             stops = [
                 Gradient.Stop(color: Color.white.opacity(0.98), location: 0.0),
-                Gradient.Stop(color: Color(red: 226 / 255, green: 232 / 255, blue: 244 / 255).opacity(0.84), location: 0.52),
-                Gradient.Stop(color: Color.white.opacity(0.95), location: 1.0)
+                Gradient.Stop(color: Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.92), location: 0.48),
+                Gradient.Stop(color: Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255).opacity(0.94), location: 0.78),
+                Gradient.Stop(color: Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255).opacity(0.92), location: 1.0)
+            ]
+        } else if tint == .white {
+            if isLight {
+                stops = [
+                    Gradient.Stop(color: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255).opacity(0.96), location: 0.0),
+                    Gradient.Stop(color: Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255).opacity(0.84), location: 0.52),
+                    Gradient.Stop(color: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.94), location: 1.0)
+                ]
+            } else {
+                stops = [
+                    Gradient.Stop(color: Color.white.opacity(0.98), location: 0.0),
+                    Gradient.Stop(color: Color(red: 226 / 255, green: 232 / 255, blue: 244 / 255).opacity(0.84), location: 0.52),
+                    Gradient.Stop(color: Color.white.opacity(0.95), location: 1.0)
+                ]
+            }
+        } else {
+            stops = [
+                Gradient.Stop(color: tint.tertiaryColor.opacity(0.98), location: 0.0),
+                Gradient.Stop(color: tint.primaryColor.opacity(0.92), location: 0.52),
+                Gradient.Stop(color: tint.secondaryColor.opacity(0.94), location: 1.0)
             ]
         }
 
+        let angle = t * 0.55
         let shading = GraphicsContext.Shading.linearGradient(
             Gradient(stops: stops),
-            startPoint: CGPoint(x: cx, y: cy - maxR),
-            endPoint: CGPoint(x: cx, y: cy + maxR)
+            startPoint: CGPoint(x: cx + CGFloat(cos(angle)) * maxR, y: cy + CGFloat(sin(angle)) * maxR),
+            endPoint: CGPoint(x: cx - CGFloat(cos(angle)) * maxR, y: cy - CGFloat(sin(angle)) * maxR)
         )
 
         let rings = 5
@@ -612,16 +712,108 @@ struct HeyApexVesperMarkView: View {
         }
     }
 
-    private static func drawNovaSphere(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+    private static func drawNovaSphere(
+        context: inout GraphicsContext,
+        size: CGSize,
+        t: Double,
+        approval: Bool,
+        isLight: Bool,
+        tint: HeyApexMarkTint,
+        fg: Color,
+        fgSoft: Color
+    ) {
         let cx = size.width * 0.5
         let cy = size.height * 0.5
-        let maxR = Double(min(size.width, size.height)) * 0.44
+        let maxR = Double(min(size.width, size.height)) * 0.45
         guard maxR > 1 else { return }
 
-        let yaw = t * 0.65
-        let pitch = sin(t * 0.42) * 0.34
+        let yaw = t * 0.72
+        let pitch = sin(t * 0.46) * 0.38
         let cyaw = cos(yaw), syaw = sin(yaw)
         let cpitch = cos(pitch), spitch = sin(pitch)
+
+        if tint == .iridescent && !approval {
+            let glowR = CGFloat(maxR * 0.95)
+            var glowCtx = context
+            glowCtx.opacity = isLight ? 0.16 : 0.22
+            glowCtx.fill(
+                Path(ellipseIn: CGRect(x: cx - glowR, y: cy - glowR, width: glowR * 2, height: glowR * 2)),
+                with: .radialGradient(
+                    Gradient(colors: [
+                        Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255),
+                        Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255).opacity(0.4),
+                        Color.clear
+                    ]),
+                    center: CGPoint(x: cx, y: cy),
+                    startRadius: 0,
+                    endRadius: glowR
+                )
+            )
+
+            var mintBack = Path(), cyanBack = Path(), violetBack = Path()
+            var mintFront = Path(), cyanFront = Path(), violetFront = Path(), sparkFront = Path()
+
+            for p in novaDots {
+                let ripple = 1.0 + 0.09 * sin(p.x * 3.1 + p.y * 2.7 - t * 2.3)
+                let sx = p.x * ripple
+                let sy = p.y * ripple
+                let sz = p.z * ripple
+
+                let rx = sx * cyaw + sz * syaw
+                let rz0 = -sx * syaw + sz * cyaw
+                let ry = sy * cpitch - rz0 * spitch
+                let rz = sy * spitch + rz0 * cpitch
+
+                let radial = hypot(rx, ry)
+                if radial < 0.24 { continue }
+
+                let px = Double(cx) + rx * maxR
+                let py = Double(cy) - ry * maxR
+                let depth = (rz + 1.0) * 0.5
+                let dotR = max(0.55, maxR * (0.052 + depth * 0.062))
+                let rect = CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2)
+
+                let bandPhase = (p.y + 1.0) * 0.5 + 0.22 * sin(t * 1.2 + p.x * 2.0)
+                if depth > 0.84 {
+                    sparkFront.addEllipse(in: rect)
+                } else if depth >= 0.45 {
+                    if bandPhase < 0.36 {
+                        mintFront.addEllipse(in: rect)
+                    } else if bandPhase < 0.70 {
+                        cyanFront.addEllipse(in: rect)
+                    } else {
+                        violetFront.addEllipse(in: rect)
+                    }
+                } else {
+                    if bandPhase < 0.36 {
+                        mintBack.addEllipse(in: rect)
+                    } else if bandPhase < 0.70 {
+                        cyanBack.addEllipse(in: rect)
+                    } else {
+                        violetBack.addEllipse(in: rect)
+                    }
+                }
+            }
+
+            let cMint = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+            let cCyan = Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255)
+            let cViolet = Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255)
+
+            var backCtx = context
+            backCtx.opacity = 0.34
+            backCtx.fill(mintBack, with: .color(cMint))
+            backCtx.fill(cyanBack, with: .color(cCyan))
+            backCtx.fill(violetBack, with: .color(cViolet))
+
+            var frontCtx = context
+            frontCtx.opacity = 0.92
+            frontCtx.fill(mintFront, with: .color(cMint))
+            frontCtx.fill(cyanFront, with: .color(cCyan))
+            frontCtx.fill(violetFront, with: .color(cViolet))
+
+            context.fill(sparkFront, with: .color(.white))
+            return
+        }
 
         var backPath = Path()
         var midPath = Path()
@@ -639,7 +831,7 @@ struct HeyApexVesperMarkView: View {
             let rz = sy * spitch + rz0 * cpitch
 
             let radial = hypot(rx, ry)
-            if radial < 0.28 { continue }
+            if radial < 0.26 { continue }
 
             let px = Double(cx) + rx * maxR
             let py = Double(cy) - ry * maxR
@@ -656,19 +848,19 @@ struct HeyApexVesperMarkView: View {
         }
 
         var cBack = context
-        cBack.opacity = 0.24
+        cBack.opacity = 0.28
         cBack.fill(backPath, with: .color(fgSoft))
 
         var cMid = context
-        cMid.opacity = 0.56
+        cMid.opacity = 0.62
         cMid.fill(midPath, with: .color(fg))
 
         var cFront = context
-        cFront.opacity = 0.96
-        cFront.fill(frontPath, with: .color(fg))
+        cFront.opacity = 0.98
+        cFront.fill(frontPath, with: .color(tint == .white ? fg : .white))
     }
 
-    private static func drawVelocityRail(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+    private static func drawVelocityRail(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color, highlight: Color = .white) {
         let s = size.width / 32.0
         let left = 3.2 * s
         let span = 25.6 * s
@@ -708,15 +900,15 @@ struct HeyApexVesperMarkView: View {
             }
             if count > 1, let last = headPt {
                 var cPkt = context
-                cPkt.opacity = isCenter ? 0.98 : 0.72
+                cPkt.opacity = isCenter ? 0.98 : 0.78
                 cPkt.stroke(packet, with: .color(isCenter ? fg : fgSoft), style: StrokeStyle(lineWidth: (isCenter ? 2.1 : 1.45) * s, lineCap: .round))
                 let hr = (isCenter ? 2.1 : 1.45) * s
-                context.fill(Path(ellipseIn: CGRect(x: last.x - hr, y: last.y - hr, width: hr * 2, height: hr * 2)), with: .color(fg))
+                context.fill(Path(ellipseIn: CGRect(x: last.x - hr, y: last.y - hr, width: hr * 2, height: hr * 2)), with: .color(highlight))
             }
         }
     }
 
-    private static func drawDualTorque(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+    private static func drawDualTorque(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color, highlight: Color = .white) {
         let s = size.width / 32.0
         let left = 3.0 * s
         let span = 26.0 * s
@@ -757,11 +949,11 @@ struct HeyApexVesperMarkView: View {
         }
 
         var cRungs = context
-        cRungs.opacity = 0.20
-        cRungs.stroke(rungs, with: .color(fg), style: StrokeStyle(lineWidth: 1.0 * s, lineCap: .round))
+        cRungs.opacity = 0.22
+        cRungs.stroke(rungs, with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.0 * s, lineCap: .round))
 
         var cB = context
-        cB.opacity = 0.56
+        cB.opacity = 0.72
         cB.stroke(strandB, with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.7 * s, lineCap: .round, lineJoin: .round))
 
         context.stroke(strandA, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round, lineJoin: .round))
@@ -775,8 +967,8 @@ struct HeyApexVesperMarkView: View {
             let front = (cos(theta) + 1.0) * 0.5
             let r = (1.3 + CGFloat(front) * 1.1) * s
             var cNode = context
-            cNode.opacity = 0.45 + front * 0.55
-            cNode.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(fg))
+            cNode.opacity = 0.50 + front * 0.50
+            cNode.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(highlight))
         }
     }
 
@@ -870,7 +1062,7 @@ struct HeyApexVesperMarkView: View {
         return (p > 0.945 && p < 0.985) ? 0.08 : 1.0
     }
 
-    private static func drawApexEye(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, isLight: Bool) {
+    private static func drawApexEye(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, irisColor: Color, isLight: Bool) {
         let s = size.width / 32.0
         let cx = 16.0 * s
         let cy = 16.0 * s
@@ -905,9 +1097,9 @@ struct HeyApexVesperMarkView: View {
             let ic = CGPoint(x: cx + gaze.x * 1.15, y: cy + gaze.y)
             let irisR = (4.2 + CGFloat(sin(t * 1.4)) * 0.35) * s
             var cIris = clipped
-            cIris.opacity = 0.38
-            cIris.fill(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fg))
-            clipped.stroke(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.35 * s))
+            cIris.opacity = 0.52
+            cIris.fill(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(irisColor))
+            clipped.stroke(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(irisColor), style: StrokeStyle(lineWidth: 1.35 * s))
 
             let pr = 1.85 * s
             let pupilColor = isLight ? Color.white : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255)
@@ -915,7 +1107,7 @@ struct HeyApexVesperMarkView: View {
 
             let gr = 0.95 * s
             let gc = CGPoint(x: ic.x - 1.35 * s, y: ic.y - 1.35 * s)
-            clipped.fill(Path(ellipseIn: CGRect(x: gc.x - gr, y: gc.y - gr, width: gr * 2, height: gr * 2)), with: .color(fg))
+            clipped.fill(Path(ellipseIn: CGRect(x: gc.x - gr, y: gc.y - gr, width: gr * 2, height: gr * 2)), with: .color(.white))
         }
     }
 
@@ -1975,6 +2167,7 @@ struct FlowPillView: View {
         } else if model.markPickerOpen && look == .toolbar {
             HeyApexMarkPickerPopover(
                 selected: activeMark,
+                selectedTint: model.markTint,
                 isLight: isLightGlass,
                 primaryInk: primaryInk,
                 secondaryInk: secondaryInk,
@@ -1982,6 +2175,9 @@ struct FlowPillView: View {
                 chipHoverFill: chipHoverFill,
                 onSelect: { chosen in
                     model.selectMark(chosen)
+                },
+                onSelectTint: { chosenTint in
+                    model.markTint = chosenTint
                 },
                 onHoverChange: { inside in
                     pickerCardHovered = inside
@@ -2065,6 +2261,19 @@ struct FlowPillView: View {
                                 Label(pol.label, systemImage: "checkmark")
                             } else {
                                 Text(pol.label)
+                            }
+                        }
+                    }
+                }
+                Section("Mark Color") {
+                    ForEach(HeyApexMarkTint.allCases) { t in
+                        Button {
+                            model.markTint = t
+                        } label: {
+                            if model.markTint == t {
+                                Label(t.label, systemImage: "checkmark")
+                            } else {
+                                Text(t.label)
                             }
                         }
                     }
@@ -2175,6 +2384,7 @@ struct FlowPillView: View {
                 }
                 HeyApexVesperMarkView(
                     kind: activeMark,
+                    tint: model.markTint,
                     animated: true,
                     size: 18,
                     approvalTone: needsAttention,
@@ -2349,6 +2559,7 @@ struct FlowPillView: View {
                 }
                 HeyApexVesperMarkView(
                     kind: mark,
+                    tint: model.markTint,
                     animated: true,
                     size: 19,
                     approvalTone: warn,
@@ -2444,28 +2655,28 @@ struct FlowPillView: View {
 
     private func triggerRailAction(_ actionId: String) {
         if HeyApexHudSync.sendRailAction(actionId) {
+            if actionId == "launch:board" {
+                NSRunningApplication.runningApplications(withBundleIdentifier: HeyApexHost.desktopBundleID)
+                    .first?
+                    .activate(options: [.activateAllWindows])
+            }
             return
         }
+        let deepLink: String
         switch actionId {
-        case "launch:ask":
-            if HeyApexHost.isDesktopInstalled {
-                HeyApexHost.openDesktop(deepLink: "heyapex://ask/review")
-            } else {
-                model.openHub?()
-            }
-        case "launch:screen":
-            if HeyApexHost.isDesktopInstalled {
-                HeyApexHost.openDesktop(deepLink: "heyapex://quick-capture")
-            } else {
-                model.openHub?()
-            }
-        case "launch:sessions", "launch:board", "launch:approvals", "launch:dispatch", "launch:meeting", "launch:settings":
-            if HeyApexHost.isDesktopInstalled {
-                HeyApexHost.openDesktop(deepLink: "heyapex://home")
-            } else {
-                model.openHub?()
-            }
-        default:
+        case "launch:sessions":  deepLink = "heyapex://sessions"
+        case "launch:board":     deepLink = "heyapex://board"
+        case "launch:approvals": deepLink = "heyapex://approvals"
+        case "launch:dispatch":  deepLink = "heyapex://agents"
+        case "launch:ask":       deepLink = "heyapex://ask/review"
+        case "launch:meeting":   deepLink = "heyapex://meetings"
+        case "launch:screen":    deepLink = "heyapex://quick-capture"
+        case "launch:settings":  deepLink = "heyapex://settings"
+        default:                 deepLink = "heyapex://home"
+        }
+        if HeyApexHost.isDesktopInstalled {
+            HeyApexHost.openDesktop(deepLink: deepLink)
+        } else {
             model.openHub?()
         }
     }
@@ -2669,7 +2880,7 @@ struct FlowPillView: View {
         Group {
             if vertical {
                 VStack(spacing: 7) {
-                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 15, isLight: isLightGlass)
+                    HeyApexVesperMarkView(kind: activeMark, tint: model.markTint, animated: false, size: 15, isLight: isLightGlass)
                     Image(systemName: model.phase == .failed ? "mic.slash.fill" : "doc.on.clipboard.fill")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
@@ -2678,7 +2889,7 @@ struct FlowPillView: View {
                 .frame(width: Self.liveHeight)
             } else {
                 HStack(spacing: 8) {
-                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 16, isLight: isLightGlass)
+                    HeyApexVesperMarkView(kind: activeMark, tint: model.markTint, animated: false, size: 16, isLight: isLightGlass)
                     Text(messageText ?? "")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
@@ -2745,12 +2956,14 @@ private struct FlowAnnouncementView: View {
 
 private struct HeyApexMarkPickerPopover: View {
     let selected: HeyApexPillMarkKind
+    let selectedTint: HeyApexMarkTint
     let isLight: Bool
     let primaryInk: Color
     let secondaryInk: Color
     let hairline: Color
     let chipHoverFill: Color
     let onSelect: (HeyApexPillMarkKind) -> Void
+    let onSelectTint: (HeyApexMarkTint) -> Void
     let onHoverChange: (Bool) -> Void
     @State private var hoveredKind: HeyApexPillMarkKind? = nil
     @State private var activeCategory: HeyApexMarkCategory = .all
@@ -2772,6 +2985,45 @@ private struct HeyApexMarkPickerPopover: View {
         case .rails, .eyes, .marks:
             return HeyApexPillMarkKind.allCases.filter { $0.category == activeCategory }
         }
+    }
+
+    @ViewBuilder
+    private func swatchDot(_ tintOption: HeyApexMarkTint) -> some View {
+        let isOn = selectedTint == tintOption
+        Button {
+            onSelectTint(tintOption)
+        } label: {
+            ZStack {
+                if tintOption == .iridescent {
+                    Circle()
+                        .fill(
+                            AngularGradient(
+                                colors: [
+                                    Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255),
+                                    Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255),
+                                    Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255),
+                                    Color.white,
+                                    Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+                                ],
+                                center: .center
+                            )
+                        )
+                        .frame(width: 11, height: 11)
+                } else {
+                    Circle()
+                        .fill(tintOption == .white && isLight ? Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255) : tintOption.primaryColor)
+                        .frame(width: 11, height: 11)
+                }
+            }
+            .frame(width: 17, height: 17)
+            .background(
+                Circle()
+                    .strokeBorder(isOn ? primaryInk : hairline.opacity(0.6), lineWidth: isOn ? 1.5 : 0.8)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tintOption.label)
     }
 
     var body: some View {
@@ -2803,10 +3055,11 @@ private struct HeyApexMarkPickerPopover: View {
                     .buttonStyle(.plain)
                 }
                 Spacer(minLength: 4)
-                Text((hoveredKind ?? selected).shortLabel)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(primaryInk)
-                    .lineLimit(1)
+                HStack(spacing: 3) {
+                    ForEach(HeyApexMarkTint.allCases) { tintOption in
+                        swatchDot(tintOption)
+                    }
+                }
             }
             .frame(width: Self.gridWidth)
 
@@ -2821,6 +3074,7 @@ private struct HeyApexMarkPickerPopover: View {
                         VStack(spacing: 2.5) {
                             HeyApexVesperMarkView(
                                 kind: item,
+                                tint: selectedTint,
                                 animated: true,
                                 size: 18,
                                 approvalTone: false,
@@ -2879,11 +3133,26 @@ private struct HeyApexMarkPickerPopover: View {
     }
 }
 
+// MARK: - Non-Activating First-Click Panel & Hosting View
+
+final class FlowPillPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 // MARK: - Window Controller & Active Slot Handoff
 
 @MainActor
 final class FlowPillController {
-    static let horizontalSize = NSSize(width: 560, height: 336)
+    static let horizontalSize = NSSize(width: 560, height: 356)
     static let verticalSize   = NSSize(width: 400, height: 460)
 
     static func size(for edge: FlowPillEdge) -> NSSize {
@@ -3102,7 +3371,7 @@ final class FlowPillController {
         case .bottom:
             var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
             if model.markPickerOpen {
-                rects.append(NSRect(x: frame.midX - 162, y: frame.minY + 28, width: 324, height: 278))
+                rects.append(NSRect(x: frame.midX - 170, y: frame.minY + 24, width: 340, height: 320))
             }
             if model.announcement != nil {
                 rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
@@ -3113,8 +3382,8 @@ final class FlowPillController {
             let pillX = left ? frame.minX : frame.maxX - thickness
             var rects = [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
             if model.markPickerOpen {
-                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 318
-                rects.append(NSRect(x: pickerX, y: frame.midY - 138, width: 322, height: 276))
+                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 332
+                rects.append(NSRect(x: pickerX, y: frame.midY - 155, width: 336, height: 310))
             }
             return rects
         }
@@ -3181,11 +3450,15 @@ final class FlowPillController {
     }
 
     private func build() {
-        let view = NSHostingView(rootView: FlowPillView(model: model, bands: bands, smoother: smoother))
+        let view = FirstMouseHostingView(rootView: FlowPillView(model: model, bands: bands, smoother: smoother))
         view.frame = NSRect(origin: .zero, size: size)
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                        styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
+        let p = FlowPillPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.becomesKeyOnlyIfNeeded = true
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false

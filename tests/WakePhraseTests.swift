@@ -11,51 +11,52 @@ enum WakePhraseTests {
         // MARK: split — should match
 
         // Basic wake phrases (no command)
-        checkMatch("ok coucou",              WakePhrase.split("ok coucou"),              cmd: "")
-        checkMatch("OK COUCOU",              WakePhrase.split("OK COUCOU"),              cmd: "")
-        checkMatch("okay coucou",            WakePhrase.split("okay coucou"),            cmd: "")
-        checkMatch("ok kuku",                WakePhrase.split("ok kuku"),                cmd: "")
-        checkMatch("ok cou cou",             WakePhrase.split("ok cou cou"),             cmd: "")
-        checkMatch("hey coucou",             WakePhrase.split("hey coucou"),             cmd: "")
-        checkMatch("Hey Coucou",             WakePhrase.split("Hey Coucou"),             cmd: "")
+        checkMatch("ok apex",                WakePhrase.split("ok apex"),                cmd: "")
+        checkMatch("OK APEX",                WakePhrase.split("OK APEX"),                cmd: "")
+        checkMatch("okay apex",              WakePhrase.split("okay apex"),              cmd: "")
+        checkMatch("hey aypex",              WakePhrase.split("hey aypex"),              cmd: "")
+        checkMatch("ok a pex",               WakePhrase.split("ok a pex"),               cmd: "")
+        checkMatch("hey apex",               WakePhrase.split("hey apex"),               cmd: "")
+        checkMatch("Hey Apex",               WakePhrase.split("Hey Apex"),               cmd: "")
+        checkMatch("HeyApex",                WakePhrase.split("HeyApex"),                cmd: "")
 
         // Command extracted from original text (casing/punctuation preserved)
-        checkMatch("Okay, Coucou, ajoute GitHub",
-                   WakePhrase.split("Okay, Coucou, ajoute GitHub"),             cmd: "ajoute GitHub")
-        checkMatch("ok cuckoo add github",
-                   WakePhrase.split("ok cuckoo add github"),                    cmd: "add github")
-        checkMatch("ok coucou ouvre figma",
-                   WakePhrase.split("ok coucou ouvre figma"),                   cmd: "ouvre figma")
+        checkMatch("Okay, Apex, ajoute GitHub",
+                   WakePhrase.split("Okay, Apex, ajoute GitHub"),               cmd: "ajoute GitHub")
+        checkMatch("hey eyepex add github",
+                   WakePhrase.split("hey eyepex add github"),                   cmd: "add github")
+        checkMatch("hey apex ouvre figma",
+                   WakePhrase.split("hey apex ouvre figma"),                    cmd: "ouvre figma")
 
         // Apostrophes, hyphens and accents preserved in command
-        checkMatch("OK Coucou, mets l'album de Daft Punk",
-                   WakePhrase.split("OK Coucou, mets l'album de Daft Punk"),   cmd: "mets l'album de Daft Punk")
-        checkMatch("ok coucou qu'est-ce que fait Claude ?",
-                   WakePhrase.split("ok coucou qu'est-ce que fait Claude ?"),  cmd: "qu'est-ce que fait Claude ?")
+        checkMatch("Hey Apex, mets l'album de Daft Punk",
+                   WakePhrase.split("Hey Apex, mets l'album de Daft Punk"),     cmd: "mets l'album de Daft Punk")
+        checkMatch("ok apex qu'est-ce que fait Claude ?",
+                   WakePhrase.split("ok apex qu'est-ce que fait Claude ?"),     cmd: "qu'est-ce que fait Claude ?")
 
         // Wake anywhere in transcript (word-boundary search)
-        checkMatch("euh ok coucou mets de la musique",
-                   WakePhrase.split("euh ok coucou mets de la musique"),        cmd: "mets de la musique")
-        checkMatch("la chanson dit ok coucou",
-                   WakePhrase.split("la chanson dit ok coucou"),                cmd: "") // accepted false positive
+        checkMatch("euh hey apex mets de la musique",
+                   WakePhrase.split("euh hey apex mets de la musique"),         cmd: "mets de la musique")
+        checkMatch("la chanson dit hey apex",
+                   WakePhrase.split("la chanson dit hey apex"),                 cmd: "")
 
         // LAST occurrence wins
-        checkMatch("ok coucou search ok coucou play music",
-                   WakePhrase.split("ok coucou search ok coucou play music"),   cmd: "play music")
+        checkMatch("hey apex search ok apex play music",
+                   WakePhrase.split("hey apex search ok apex play music"),      cmd: "play music")
 
         // Partial word-by-word delivery
         checkNoMatch("ok alone",             WakePhrase.split("ok"))
-        checkMatch("ok coucou partial",      WakePhrase.split("ok coucou"),              cmd: "")
-        checkMatch("ok coucou with more",    WakePhrase.split("ok coucou mets"),         cmd: "mets")
+        checkMatch("hey apex partial",       WakePhrase.split("hey apex"),               cmd: "")
+        checkMatch("hey apex with more",     WakePhrase.split("hey apex mets"),          cmd: "mets")
 
         // MARK: split — should NOT match
-        checkNoMatch("standalone coucou",    WakePhrase.split("coucou"))
-        checkNoMatch("standalone COUCOU",    WakePhrase.split("COUCOU"))
-        checkNoMatch("partial coucou ça va", WakePhrase.split("coucou ça va"))
-        checkNoMatch("coucou comment",       WakePhrase.split("coucou comment tu vas"))
+        checkNoMatch("standalone apex",      WakePhrase.split("apex"))
+        checkNoMatch("standalone APEX",      WakePhrase.split("APEX"))
+        checkNoMatch("legacy ok coucou",     WakePhrase.split("ok coucou"))
+        checkNoMatch("legacy ok kuku",       WakePhrase.split("ok kuku"))
         checkNoMatch("ok google",            WakePhrase.split("ok google"))
         checkNoMatch("hey siri",             WakePhrase.split("hey siri"))
-        checkNoMatch("okkkk coucou",         WakePhrase.split("okkkk coucou"))
+        checkNoMatch("okkkk apex",           WakePhrase.split("okkkk apex"))
         checkNoMatch("empty",                WakePhrase.split(""))
 
         // Summary

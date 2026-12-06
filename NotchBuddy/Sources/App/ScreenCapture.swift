@@ -27,7 +27,7 @@ final class ScreenCapture: ObservableObject {
     private var annotation: NSWindow? = nil
 
     private static var folder: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("CoucouCaptures", isDirectory: true)
+        CaptureHistory.folder
     }
 
     private init() {}
@@ -110,16 +110,8 @@ final class ScreenCapture: ObservableObject {
         }
     }
 
-    /// Keeps the last 20 captures.
     private func prune() {
-        let fm = FileManager.default
-        guard let files = try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.creationDateKey]) else { return }
-        let sorted = files.sorted {
-            let a = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            let b = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            return a > b
-        }
-        for old in sorted.dropFirst(20) where old != url { try? fm.removeItem(at: old) }
+        CaptureHistory.shared.added(keeping: Set([url].compactMap { $0 }))
     }
 
     // MARK: - The island's buttons
@@ -223,6 +215,7 @@ final class ScreenCapture: ObservableObject {
         }
         _ = target?.activate()
         show(file, result)
+        prune()
     }
 }
 
