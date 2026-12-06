@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import Speech
 
 /// The key that you hold to dictate.
 enum FlowKey: String, CaseIterable, Identifiable {
@@ -72,8 +73,7 @@ final class FlowDictation: ObservableObject {
     static let shared = FlowDictation()
 
     static let enabledKey = "flowDictationEnabled"
-    /// How long the microphone stays open after the key comes up.
-    static let tailMilliseconds = 600
+    static let tailMilliseconds = 35
     static let keyKey = "flowDictationKey"
 
     @Published var isEnabled: Bool = {
@@ -339,7 +339,17 @@ final class FlowDictation: ObservableObject {
         init(engine: FlowEngine, promptWords: String?, languageCode: String?) {
             self.promptWords = promptWords
             self.languageCode = languageCode
-            if engine == .apexWhisper && ApexSttDaemon.isAvailable {
+            let preferFastApple = HeyApexHudSync.shared.counts.dictationAppleFinal
+                && SFSpeechRecognizer.authorizationStatus() == .authorized
+            if preferFastApple {
+                apexWhisper = nil
+                parakeet = nil
+                let mac = MacDictation()
+                if let languageCode, !languageCode.isEmpty, languageCode != "auto" {
+                    mac.language = languageCode
+                }
+                apple = mac
+            } else if engine == .apexWhisper && ApexSttDaemon.isAvailable {
                 apexWhisper = ApexSttDictation()
                 parakeet = nil
                 apple = nil
@@ -350,7 +360,11 @@ final class FlowDictation: ObservableObject {
             } else {
                 apexWhisper = nil
                 parakeet = nil
-                apple = MacDictation()
+                let mac = MacDictation()
+                if let languageCode, !languageCode.isEmpty, languageCode != "auto" {
+                    mac.language = languageCode
+                }
+                apple = mac
             }
         }
 
@@ -400,11 +414,18 @@ final class FlowDictation: ObservableObject {
         }
     }
 
+    @MainActor
     private static func normalizedWhisperLanguage() -> String {
-        let raw = UserDefaults.standard.string(forKey: "dictationLanguage") ?? MacDictation.automatic
-        if raw.isEmpty || raw == MacDictation.automatic { return "auto" }
+        let userDef = UserDefaults.standard.string(forKey: "dictationLanguage") ?? ""
+        let synced = HeyApexHudSync.shared.counts.dictationLanguage
+        let raw = (!userDef.isEmpty && userDef != MacDictation.automatic) ? userDef : synced
+        if raw.isEmpty || raw == MacDictation.automatic {
+            let sys = Locale.preferredLanguages.first ?? "en"
+            let code = sys.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "en"
+            return code.isEmpty ? "en" : code.lowercased()
+        }
         let base = raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? raw
-        return base.isEmpty ? "auto" : base.lowercased()
+        return base.isEmpty ? "en" : base.lowercased()
     }
 
     private func begin() {

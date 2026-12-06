@@ -96,10 +96,12 @@ final class MacDictation: @unchecked Sendable {
         // Wait a moment for the final results: they carry the last words (and, with several
         // languages, the confidence that picks one).
         if !candidates.allSatisfy(\.finished) {
+            let hasWordsAlready = candidates.contains { !$0.words.isEmpty }
+            let waitMs = hasWordsAlready ? 110 : 280
             await withCheckedContinuation { continuation in
                 finishing = continuation
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(1500))
+                    try? await Task.sleep(for: .milliseconds(waitMs))
                     self?.resumeFinishing()
                 }
             }

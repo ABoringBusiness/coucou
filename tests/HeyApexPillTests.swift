@@ -41,17 +41,18 @@ struct HeyApexPillTests {
         let smallURL = tmpModels.appendingPathComponent("ggml-small.bin")
         let turboURL = tmpModels.appendingPathComponent("ggml-large-v3-turbo.bin")
         try Data("x".utf8).write(to: smallURL)
-        let resolvedSmall = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "resolves small model")
-        check(resolvedSmall.size == "small", "infers small size")
-
         try Data("y".utf8).write(to: turboURL)
-        let resolvedTurbo = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "prefers turbo model")
-        check(resolvedTurbo.url.lastPathComponent == "ggml-large-v3-turbo.bin", "picks ggml-large-v3-turbo.bin")
-        check(resolvedTurbo.size == "large-v3-turbo", "infers large-v3-turbo size")
+        let resolvedFastDefault = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "prefers fast CoreML small model by default")
+        check(resolvedFastDefault.url.lastPathComponent == "ggml-small.bin", "picks ggml-small.bin for low-latency dictation")
+        check(resolvedFastDefault.size == "small", "infers small size")
 
-        try "small".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
+        try "qwen2.5-3b".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
+        let ignoredLlm = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "ignores non-ggml LLM in active-model.txt")
+        check(ignoredLlm.url.lastPathComponent == "ggml-small.bin", "falls back to ggml-small.bin when active-model.txt names an LLM")
+
+        try "large-v3-turbo".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
         let resolvedActive = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "honors active-model.txt")
-        check(resolvedActive.url.lastPathComponent == "ggml-small.bin", "active-model.txt overrides default order")
+        check(resolvedActive.url.lastPathComponent == "ggml-large-v3-turbo.bin", "active-model.txt overrides default order")
 
         // 3. JSONL stream_partial dispatch
         let daemon = ApexSttDaemon.shared

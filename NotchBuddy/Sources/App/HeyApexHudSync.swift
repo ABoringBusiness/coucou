@@ -59,6 +59,8 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var pillFill: String = "solid"
     var pillStyle: String = "pace"
     var markName: String? = nil
+    var dictationLanguage: String = "en"
+    var dictationAppleFinal: Bool = false
 }
 
 /// Live macOS TCC inspector + stale-grant repair for HeyApex Eye (`ai.heyapex.eye`),
@@ -342,8 +344,11 @@ final class HeyApexHudSync: ObservableObject {
         if let ps = json["pillStyle"] as? String, !ps.isEmpty {
             nextCounts.pillStyle = ps
         }
-        if let pf = json["pillEffect"] as? String, !pf.isEmpty {
-            nextCounts.pillFill = pf
+        if let dl = json["dictationLanguage"] as? String, !dl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            nextCounts.dictationLanguage = dl.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let af = json["dictationAppleFinal"] as? Bool {
+            nextCounts.dictationAppleFinal = af
         }
         if nextCounts != counts {
             counts = nextCounts
@@ -373,8 +378,12 @@ final class HeyApexHudSync: ObservableObject {
             nextCounts.restNeedsAttention = (tone == "needs")
         }
         nextCounts.orcaHeadline = (json["orcaHeadline"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawSceneKind = (json["electronSceneKind"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let isRichElectronScene = !rawSceneKind.isEmpty && rawSceneKind != "idle" && rawSceneKind != "launcher"
         if let sceneActive = json["electronSceneActive"] as? Bool {
-            nextCounts.electronSceneActive = sceneActive
+            nextCounts.electronSceneActive = sceneActive && isRichElectronScene
+        } else {
+            nextCounts.electronSceneActive = false
         }
         if let rs = json["restStyle"] as? String, !rs.isEmpty {
             nextCounts.restStyle = rs

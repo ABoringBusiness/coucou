@@ -44,18 +44,20 @@ final class ApexSttDaemon: @unchecked Sendable {
             let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support"))
             return [
+                appSupport.appendingPathComponent("heyapex/models", isDirectory: true),
                 appSupport.appendingPathComponent("HeyApex/models", isDirectory: true),
+                URL(fileURLWithPath: "/Applications/HeyApex.app/Contents/Resources/models", isDirectory: true),
                 HookServer.supportDir.appendingPathComponent("Models", isDirectory: true)
             ]
         }()
 
         let preferred: [(file: String, size: String)] = [
-            ("ggml-large-v3-turbo.bin", "large-v3-turbo"),
-            ("ggml-large-v3-turbo-q5_0.bin", "large-v3-turbo"),
             ("ggml-small.en.bin", "small"),
             ("ggml-small.bin", "small"),
             ("ggml-base.en.bin", "base"),
             ("ggml-base.bin", "base"),
+            ("ggml-large-v3-turbo-q5_0.bin", "large-v3-turbo"),
+            ("ggml-large-v3-turbo.bin", "large-v3-turbo"),
             ("ggml-tiny.en.bin", "tiny"),
             ("ggml-tiny.bin", "tiny")
         ]
@@ -68,7 +70,7 @@ final class ApexSttDaemon: @unchecked Sendable {
                     let candidates = [
                         trimmed.hasSuffix(".bin") ? trimmed : "ggml-\(trimmed).bin",
                         trimmed
-                    ]
+                    ].filter { $0.lowercased().hasPrefix("ggml-") && $0.lowercased().hasSuffix(".bin") }
                     for name in candidates {
                         let candidateURL = dir.appendingPathComponent(name)
                         if fm.fileExists(atPath: candidateURL.path) {
@@ -298,6 +300,7 @@ final class ApexSttDictation: @unchecked Sendable {
     private var tapInstalled = false
     private let sampleLock = NSLock()
     private var pendingSamples: [Float] = []
+    private var latestPartialText: String = ""
     private var feedTask: Task<Void, Never>?
 
     @MainActor
@@ -306,13 +309,14 @@ final class ApexSttDictation: @unchecked Sendable {
         let micGranted = await AVCaptureDevice.requestAccess(for: .audio)
         guard micGranted else { return }
 
+        latestPartialText = ""
         do {
             try await ApexSttDaemon.shared.ensureWarm()
             var startParams: [String: Any] = [:]
             if let language, !language.isEmpty {
                 startParams["language"] = language
             } else {
-                startParams["language"] = "auto"
+                startParams["language"] = "en"
             }
             if let prompt, !prompt.isEmpty {
                 startParams["prompt"] = String(prompt.prefix(880))
@@ -324,10 +328,13 @@ final class ApexSttDictation: @unchecked Sendable {
         }
 
         let partialCb = onPartial
-        ApexSttDaemon.shared.setPartialHandler { text in
-            guard let partialCb else { return }
+        ApexSttDaemon.shared.setPartialHandler { [weak self] text in
             Task { @MainActor in
-                partialCb(text)
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    self?.latestPartialText = trimmed
+                }
+                partialCb?(text)
             }
         }
 
@@ -340,7 +347,7 @@ final class ApexSttDictation: @unchecked Sendable {
         isRecording = true
         feedTask = Task.detached(priority: .userInitiated) { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(90))
+                try? await Task.sleep(for: .milliseconds(50))
                 guard let self, !Task.isCancelled else { break }
                 await self.flushSamples()
             }
@@ -356,16 +363,18 @@ final class ApexSttDictation: @unchecked Sendable {
         stopAudioTap()
         await flushSamples()
         ApexSttDaemon.shared.setPartialHandler(nil)
+        let fallbackPartial = latestPartialText
         var stopParams: [String: Any] = [:]
         if let prompt, !prompt.isEmpty {
             stopParams["prompt"] = String(prompt.prefix(880))
         }
         do {
             let res = try await ApexSttDaemon.shared.call(method: "stream_stop", params: stopParams)
-            return (res["text"] as? String) ?? ""
+            let final = ((res["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return final.isEmpty ? fallbackPartial : final
         } catch {
             appendAppLog("nb.log", "[ApexSTT] stream_stop failed: \(error.localizedDescription)")
-            return ""
+            return fallbackPartial
         }
     }
 

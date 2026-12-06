@@ -321,36 +321,43 @@ struct HeyApexVesperMarkView: View {
     var animated: Bool
     var size: CGFloat = 20
     var approvalTone: Bool = false
+    var isLight: Bool = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animated)) { timeline in
             Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
                 let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
+                let fg = isLight
+                    ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
+                    : Color.white
+                let fgSoft = isLight
+                    ? Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
+                    : Color.white.opacity(0.76)
                 switch kind {
                 case .vesper:
-                    Self.drawVesperFluidTorus(context: &context, size: canvasSize, t: t, approval: approvalTone)
+                    Self.drawVesperFluidTorus(context: &context, size: canvasSize, t: t, approval: approvalTone, isLight: isLight)
                 case .comet:
-                    Self.drawComet(context: &context, size: canvasSize, t: t)
+                    Self.drawComet(context: &context, size: canvasSize, t: t, fg: fg)
                 case .eyes:
-                    Self.drawEyes(context: &context, size: canvasSize, t: t)
+                    Self.drawEyes(context: &context, size: canvasSize, t: t, fg: fg)
                 case .apex:
-                    Self.drawApex(context: &context, size: canvasSize, t: t)
+                    Self.drawApex(context: &context, size: canvasSize, t: t, fg: fg)
                 case .orbit:
-                    Self.drawOrbit(context: &context, size: canvasSize, t: t)
+                    Self.drawOrbit(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
                 case .pulse:
-                    Self.drawPulse(context: &context, size: canvasSize, t: t)
+                    Self.drawPulse(context: &context, size: canvasSize, t: t, fg: fg)
                 case .rings:
-                    Self.drawRings(context: &context, size: canvasSize, t: t)
+                    Self.drawRings(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
                 case .ember:
                     Self.drawEmber(context: &context, size: canvasSize, t: t)
                 case .wave:
-                    Self.drawWave(context: &context, size: canvasSize, t: t)
+                    Self.drawWave(context: &context, size: canvasSize, t: t, fg: fg)
                 case .radar:
-                    Self.drawRadar(context: &context, size: canvasSize, t: t)
+                    Self.drawRadar(context: &context, size: canvasSize, t: t, fg: fg)
                 case .reticle:
-                    Self.drawReticle(context: &context, size: canvasSize, t: t)
+                    Self.drawReticle(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
                 case .aperture:
-                    Self.drawAperture(context: &context, size: canvasSize, t: t)
+                    Self.drawAperture(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
                 }
             }
         }
@@ -359,21 +366,32 @@ struct HeyApexVesperMarkView: View {
         .accessibilityHidden(true)
     }
 
-    static func drawVesperFluidTorus(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool = false) {
+    static func drawVesperFluidTorus(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool = false, isLight: Bool = false) {
         let cx = size.width * 0.5
         let cy = size.height * 0.5
         let maxR = min(size.width, size.height) * 0.45
         guard maxR > 1 else { return }
 
-        let stops: [Gradient.Stop] = approval ? [
-            .init(color: Color(red: 255 / 255, green: 190 / 255, blue: 52 / 255).opacity(0.96), location: 0.0),
-            .init(color: Color(red: 255 / 255, green: 122 / 255, blue: 69 / 255).opacity(0.92), location: 0.55),
-            .init(color: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.96), location: 1.0)
-        ] : [
-            .init(color: Color(red: 20 / 255, green: 241 / 255, blue: 120 / 255).opacity(0.96), location: 0.0),
-            .init(color: Color(red: 34 / 255, green: 230 / 255, blue: 255 / 255).opacity(0.92), location: 0.52),
-            .init(color: Color(red: 79 / 255, green: 70 / 255, blue: 229 / 255).opacity(0.95), location: 1.0)
-        ]
+        let stops: [Gradient.Stop]
+        if approval {
+            stops = [
+                Gradient.Stop(color: Color(red: 255 / 255, green: 190 / 255, blue: 52 / 255).opacity(0.96), location: 0.0),
+                Gradient.Stop(color: Color(red: 255 / 255, green: 122 / 255, blue: 69 / 255).opacity(0.92), location: 0.55),
+                Gradient.Stop(color: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.96), location: 1.0)
+            ]
+        } else if isLight {
+            stops = [
+                Gradient.Stop(color: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255).opacity(0.96), location: 0.0),
+                Gradient.Stop(color: Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255).opacity(0.84), location: 0.52),
+                Gradient.Stop(color: Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255).opacity(0.94), location: 1.0)
+            ]
+        } else {
+            stops = [
+                Gradient.Stop(color: Color.white.opacity(0.98), location: 0.0),
+                Gradient.Stop(color: Color(red: 226 / 255, green: 232 / 255, blue: 244 / 255).opacity(0.84), location: 0.52),
+                Gradient.Stop(color: Color.white.opacity(0.95), location: 1.0)
+            ]
+        }
 
         let shading = GraphicsContext.Shading.linearGradient(
             Gradient(stops: stops),
@@ -398,15 +416,12 @@ struct HeyApexVesperMarkView: View {
             }
             path.closeSubpath()
             var sub = context
-            sub.opacity = 0.38 + sin(frac * Double.pi) * 0.54
+            sub.opacity = 0.38 + sin(frac * Double.pi) * 0.56
             sub.stroke(path, with: shading, style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
         }
     }
 
-    private static let emerald = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
-    private static let cyan = Color(red: 34 / 255, green: 211 / 255, blue: 238 / 255)
-
-    private static func drawComet(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawComet(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let center = CGPoint(x: 16 * s, y: 16 * s)
         let r = 11.5 * s
@@ -414,7 +429,7 @@ struct HeyApexVesperMarkView: View {
         track.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
         var cTrack = context
         cTrack.opacity = 0.24
-        cTrack.stroke(track, with: .color(emerald), style: StrokeStyle(lineWidth: 2.0 * s))
+        cTrack.stroke(track, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s))
 
         let baseAng = (t.truncatingRemainder(dividingBy: 3.2) / 3.2) * Double.pi * 2.0 - Double.pi * 0.5
         for i in (0...4).reversed() {
@@ -423,11 +438,11 @@ struct HeyApexVesperMarkView: View {
             let pt = CGPoint(x: center.x + CGFloat(cos(ang)) * r, y: center.y + CGFloat(sin(ang)) * r)
             var sub = context
             sub.opacity = i == 0 ? 1.0 : max(0.14, 0.72 - Double(i) * 0.15)
-            sub.fill(Path(ellipseIn: CGRect(x: pt.x - dotR, y: pt.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(emerald))
+            sub.fill(Path(ellipseIn: CGRect(x: pt.x - dotR, y: pt.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(fg))
         }
     }
 
-    private static func drawEyes(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawEyes(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let blinkCycle = t.truncatingRemainder(dividingBy: 4.2)
         let scaleY: CGFloat = (blinkCycle > 3.95) ? 0.16 : 1.0
@@ -436,11 +451,11 @@ struct HeyApexVesperMarkView: View {
             let w = 4.2 * s
             let h = max(1.4 * s, 9.2 * s * scaleY)
             let rect = CGRect(x: CGFloat(xBase) * s - w * 0.5 + driftX, y: 16 * s - h * 0.5, width: w, height: h)
-            context.fill(Path(roundedRect: rect, cornerRadius: w * 0.5), with: .color(emerald))
+            context.fill(Path(roundedRect: rect, cornerRadius: w * 0.5), with: .color(fg))
         }
     }
 
-    private static func drawApex(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawApex(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         var tri = Path()
         tri.move(to: CGPoint(x: 16 * s, y: 5.5 * s))
@@ -449,44 +464,44 @@ struct HeyApexVesperMarkView: View {
         tri.closeSubpath()
         var sub = context
         sub.opacity = 0.78 + 0.22 * sin(t * 2.2)
-        sub.stroke(tri, with: .color(emerald), style: StrokeStyle(lineWidth: 2.3 * s, lineJoin: .round))
+        sub.stroke(tri, with: .color(fg), style: StrokeStyle(lineWidth: 2.3 * s, lineJoin: .round))
     }
 
-    private static func drawOrbit(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawOrbit(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         let coreR = 3.2 * s
-        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(emerald))
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
         let r = 10.8 * s
         var ring = context
         ring.opacity = 0.28
-        ring.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+        ring.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s))
         let ang = t * 1.9
         let sat = CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r)
         let satR = 2.3 * s
-        context.fill(Path(ellipseIn: CGRect(x: sat.x - satR, y: sat.y - satR, width: satR * 2, height: satR * 2)), with: .color(cyan))
+        context.fill(Path(ellipseIn: CGRect(x: sat.x - satR, y: sat.y - satR, width: satR * 2, height: satR * 2)), with: .color(fgSoft))
     }
 
-    private static func drawPulse(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawPulse(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         let phase = (t * 0.85).truncatingRemainder(dividingBy: 1.0)
         let waveR = (4.0 + CGFloat(phase) * 10.0) * s
         var ring = context
         ring.opacity = (1.0 - phase) * 0.78
-        ring.stroke(Path(ellipseIn: CGRect(x: c.x - waveR, y: c.y - waveR, width: waveR * 2, height: waveR * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.8 * s))
+        ring.stroke(Path(ellipseIn: CGRect(x: c.x - waveR, y: c.y - waveR, width: waveR * 2, height: waveR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s))
         let coreR = 4.2 * s
-        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(emerald))
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
     }
 
-    private static func drawRings(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawRings(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         for idx in 0..<3 {
             let r = (5.0 + CGFloat(idx) * 3.4) * s
             var sub = context
             sub.opacity = 0.42 + 0.35 * sin(t * 2.0 + Double(idx) * 0.9)
-            sub.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(idx == 1 ? cyan : emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+            sub.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(idx == 1 ? fgSoft : fg), style: StrokeStyle(lineWidth: 1.6 * s))
         }
     }
 
@@ -506,7 +521,7 @@ struct HeyApexVesperMarkView: View {
         context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: grad, style: StrokeStyle(lineWidth: 2.6 * s))
     }
 
-    private static func drawWave(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawWave(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let mid = size.height * 0.5
         var p = Path()
         for i in 0...24 {
@@ -516,33 +531,33 @@ struct HeyApexVesperMarkView: View {
             let pt = CGPoint(x: size.width * (0.12 + 0.76 * CGFloat(u)), y: y)
             if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
         }
-        context.stroke(p, with: .color(emerald), style: StrokeStyle(lineWidth: max(1.6, size.width * 0.085), lineCap: .round))
+        context.stroke(p, with: .color(fg), style: StrokeStyle(lineWidth: max(1.6, size.width * 0.085), lineCap: .round))
     }
 
-    private static func drawRadar(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawRadar(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         let r = 11 * s
         var outer = context
         outer.opacity = 0.30
-        outer.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+        outer.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s))
         let ang = t * 2.4
         var needle = Path()
         needle.move(to: c)
         needle.addLine(to: CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r))
-        context.stroke(needle, with: .color(emerald), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+        context.stroke(needle, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
     }
 
-    private static func drawReticle(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawReticle(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         let r = 9.5 * s
-        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.7 * s))
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.7 * s))
         let dotR = (2.1 + CGFloat(sin(t * 2.5)) * 0.4) * s
-        context.fill(Path(ellipseIn: CGRect(x: c.x - dotR, y: c.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(cyan))
+        context.fill(Path(ellipseIn: CGRect(x: c.x - dotR, y: c.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(fgSoft))
     }
 
-    private static func drawAperture(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawAperture(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         let r = 10.5 * s
@@ -550,7 +565,7 @@ struct HeyApexVesperMarkView: View {
             let base = Double(i) * (Double.pi / 3.0) + t * 0.65
             var arc = Path()
             arc.addArc(center: c, radius: r, startAngle: .radians(base), endAngle: .radians(base + 0.72), clockwise: false)
-            context.stroke(arc, with: .color(i % 2 == 0 ? emerald : cyan), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+            context.stroke(arc, with: .color(i % 2 == 0 ? fg : fgSoft), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
         }
     }
 }
@@ -725,10 +740,13 @@ struct LaserSilkWaveView: View {
                 }()
 
                 let mid = size.height * 0.5
+                let baseWave = isLight
+                    ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
+                    : Color.white
                 let threads: [(freq: Double, speed: Double, amp: Double, alpha: Double, color: Color, lw: CGFloat)] = [
-                    (2.2, 4.4, 0.38, 0.38, Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255), 1.15),
-                    (3.1, -3.6, 0.42, 0.64, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255), 1.25),
-                    (1.8, 5.8, 0.46, 0.96, isLight ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255) : Color.white, 1.35)
+                    (2.2, 4.4, 0.38, 0.32, baseWave, 1.15),
+                    (3.1, -3.6, 0.42, 0.58, baseWave, 1.25),
+                    (1.8, 5.8, 0.46, 0.96, baseWave, 1.35)
                 ]
 
                 let steps = max(24, Int(size.width / 2))
@@ -772,12 +790,12 @@ struct ElectronDictateBarsView: View {
 
                 let shading = GraphicsContext.Shading.linearGradient(
                     Gradient(stops: isLight ? [
-                        .init(color: Color(red: 11 / 255, green: 138 / 255, blue: 82 / 255), location: 0.0),
-                        .init(color: Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255), location: 1.0)
+                        .init(color: Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255), location: 0.0),
+                        .init(color: Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255), location: 1.0)
                     ] : [
-                        .init(color: Color(red: 92 / 255, green: 242 / 255, blue: 166 / 255), location: 0.0),
-                        .init(color: Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255), location: 0.55),
-                        .init(color: Color(red: 34 / 255, green: 230 / 255, blue: 255 / 255), location: 1.0)
+                        .init(color: Color.white, location: 0.0),
+                        .init(color: Color.white.opacity(0.86), location: 0.55),
+                        .init(color: Color.white, location: 1.0)
                     ]),
                     startPoint: CGPoint(x: 0, y: mid),
                     endPoint: CGPoint(x: size.width, y: mid)
@@ -944,35 +962,20 @@ struct FlowPillView: View {
                     lineWidth: 1.6
                 )
             }
-        } else if activeSkin == "apex" && !isLightGlass {
+        } else if activeSkin == "midnight" || activeSkin == "black" {
             ZStack {
                 HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
-                shape.fill(
-                    RadialGradient(
-                        colors: [
-                            Color(red: 92 / 255, green: 242 / 255, blue: 166 / 255).opacity(0.24),
-                            Color(red: 13 / 255, green: 19 / 255, blue: 16 / 255).opacity(0.76)
-                        ],
-                        center: .topLeading,
-                        startRadius: 2,
-                        endRadius: 64
-                    )
-                )
-            }
-        } else if activeSkin == "midnight" {
-            ZStack {
-                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255).opacity(0.84))
+                shape.fill(Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255).opacity(0.88))
             }
         } else if isLightGlass {
             ZStack {
                 HeyApexGlassBackdrop(isLight: true, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.92 : 0.78))
+                shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.94 : 0.86))
             }
         } else {
             ZStack {
                 HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(open ? 0.68 : 0.62))
+                shape.fill(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255).opacity(open ? 0.84 : 0.78))
             }
         }
     }
@@ -1202,7 +1205,8 @@ struct FlowPillView: View {
                     kind: activeMark,
                     animated: false,
                     size: 19,
-                    approvalTone: needsAttention
+                    approvalTone: needsAttention,
+                    isLight: isLightGlass
                 )
             }
             .frame(
@@ -1363,7 +1367,8 @@ struct FlowPillView: View {
                     kind: mark,
                     animated: true,
                     size: 20,
-                    approvalTone: warn
+                    approvalTone: warn,
+                    isLight: isLightGlass
                 )
                 .scaleEffect(markHovered ? 1.09 : 1.0)
                 .animation(.easeOut(duration: 0.14), value: markHovered)
@@ -1442,10 +1447,10 @@ struct FlowPillView: View {
     private func pillBadge(count: Int, warn: Bool) -> some View {
         let bg = warn
             ? Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
-            : Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+            : (isLightGlass ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255) : Color.white)
         let fg = warn
             ? Color(red: 26 / 255, green: 15 / 255, blue: 0 / 255)
-            : Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255)
+            : (isLightGlass ? Color.white : Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
         return Text(count > 9 ? "9+" : "\(count)")
             .font(.system(size: 8.5, weight: .heavy).monospacedDigit())
             .foregroundColor(fg)
@@ -1622,12 +1627,16 @@ struct FlowPillView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 9.5, weight: .bold))
-                .foregroundColor(filled ? Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255) : primaryInk)
+                .foregroundColor(
+                    filled
+                        ? (isLightGlass ? Color.white : Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
+                        : primaryInk
+                )
                 .frame(width: 22, height: 22)
                 .background(
                     Circle().fill(
                         filled
-                            ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+                            ? (isLightGlass ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255) : Color.white)
                             : chipHoverFill
                     )
                 )
@@ -1659,7 +1668,7 @@ struct FlowPillView: View {
 
     @ViewBuilder private func notePieces(start: Date) -> some View {
         Circle()
-            .fill(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+            .fill(Color(red: 255 / 255, green: 45 / 255, blue: 67 / 255))
             .frame(width: 6.5, height: 6.5)
         TimelineView(.periodic(from: start, by: 1)) { context in
             Text(NoteBuilder.clock(context.date.timeIntervalSince(start)))
@@ -1682,7 +1691,7 @@ struct FlowPillView: View {
         Group {
             if vertical {
                 VStack(spacing: 7) {
-                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 15)
+                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 15, isLight: isLightGlass)
                     Image(systemName: model.phase == .failed ? "mic.slash.fill" : "doc.on.clipboard.fill")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
@@ -1691,7 +1700,7 @@ struct FlowPillView: View {
                 .frame(width: Self.liveHeight)
             } else {
                 HStack(spacing: 8) {
-                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 16)
+                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 16, isLight: isLightGlass)
                     Text(messageText ?? "")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
