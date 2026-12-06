@@ -22,6 +22,30 @@ enum HeyApexHost {
         !NSRunningApplication.runningApplications(withBundleIdentifier: desktopBundleID).isEmpty
     }
 
+    static var hasLiveElectronPillWindow: Bool {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: desktopBundleID)
+        guard !apps.isEmpty else { return false }
+        let pids = Set(apps.map { $0.processIdentifier })
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for info in list {
+            guard let ownerPid = info[kCGWindowOwnerPID as String] as? pid_t,
+                  pids.contains(ownerPid),
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer >= 20,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let w = bounds["Width"],
+                  let h = bounds["Height"] else {
+                continue
+            }
+            if abs(w - 560) <= 12 && h >= 40 && h <= 640 {
+                return true
+            }
+        }
+        return false
+    }
+
     static var managesBottomPill: Bool {
         !forceStandalone && preferElectronPill && isDesktopRunning
     }
@@ -2877,6 +2901,7 @@ final class FlowPillController {
     private var restTask: Task<Void, Never>?
     private var announceTask: Task<Void, Never>?
     private var unhoverTask: Task<Void, Never>?
+    private var yieldWatchTask: Task<Void, Never>?
     private var dictationOn = false
 
     private var size: NSSize { Self.size(for: model.edge) }
@@ -2907,7 +2932,9 @@ final class FlowPillController {
     var shouldShowPanel: Bool {
         guard shouldOwnSlot else { return false }
         if model.phase != .idle { return true }
-        if HeyApexHost.isDesktopRunning && HeyApexHudSync.shared.counts.electronSceneActive {
+        if HeyApexHost.isDesktopRunning
+            && HeyApexHudSync.shared.counts.electronSceneActive
+            && HeyApexHost.hasLiveElectronPillWindow {
             return false
         }
         return true
@@ -2964,6 +2991,8 @@ final class FlowPillController {
     private func updateVisibility() {
         syncActiveMarker()
         if shouldShowPanel {
+            yieldWatchTask?.cancel()
+            yieldWatchTask = nil
             if panel == nil { build() }
             guard let panel else { return }
             if !panel.isVisible {
@@ -2989,6 +3018,19 @@ final class FlowPillController {
             model.tooltip = nil
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
+            if shouldOwnSlot && yieldWatchTask == nil {
+                yieldWatchTask = Task { @MainActor [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        guard !Task.isCancelled, let self else { return }
+                        if self.shouldShowPanel {
+                            self.yieldWatchTask = nil
+                            self.updateVisibility()
+                            return
+                        }
+                    }
+                }
+            }
         }
     }
 
