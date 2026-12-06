@@ -201,6 +201,7 @@ enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
         guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
         if let direct = HeyApexPillMarkKind(rawValue: v) { return direct }
         switch v {
+        case "fibonacci": return .nova
         case "launch-arc": return .swoop
         case "velocity", "rail": return .velocityRail
         case "torque": return .dualTorque
