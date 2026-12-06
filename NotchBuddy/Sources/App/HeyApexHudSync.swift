@@ -232,6 +232,13 @@ final class HeyApexHudSync: ObservableObject {
     private var notchWatchFD: Int32 = -1
     private var notchWatchSource: (any DispatchSourceFileSystemObject)?
     private var lastSyncedVoiceHold: String?
+    private var lastBridgedMarkName: String?
+
+    func overrideLocalMark(_ raw: String) {
+        var nextCounts = counts
+        nextCounts.markName = raw
+        counts = nextCounts
+    }
 
     nonisolated static var heyApexSupportDir: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -394,8 +401,16 @@ final class HeyApexHudSync: ObservableObject {
         if let ps = json["theme"] as? String, !ps.isEmpty {
             nextCounts.pillStyle = ps
         }
-        if let mn = json["markName"] as? String, !mn.isEmpty {
-            nextCounts.markName = mn
+        if let mn = json["markName"] as? String, !mn.isEmpty, mn != lastBridgedMarkName {
+            let wasInitialRead = (lastBridgedMarkName == nil)
+            lastBridgedMarkName = mn
+            if let savedLocal = UserDefaults.standard.string(forKey: "heyApexPillMarkKind"),
+               !savedLocal.isEmpty,
+               wasInitialRead {
+                nextCounts.markName = savedLocal
+            } else {
+                nextCounts.markName = mn
+            }
         }
         if let perms = json["permissions"] as? [String: Any] {
             nextCounts.desktopPerms = HeyApexAppPermSnapshot(

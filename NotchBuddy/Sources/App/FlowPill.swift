@@ -119,6 +119,14 @@ enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
         }
     }
 
+    var shortLabel: String {
+        switch self {
+        case .reticle:  return "Reticle"
+        case .aperture: return "Aperture"
+        default:        return label
+        }
+    }
+
     static func fromBridge(_ raw: String?) -> HeyApexPillMarkKind? {
         guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
         if let direct = HeyApexPillMarkKind(rawValue: v) { return direct }
@@ -155,6 +163,7 @@ final class FlowPillModel: ObservableObject {
     @Published var phase: Phase = .idle
     @Published var noteStartedAt: Date?
     @Published var hovered = false
+    @Published var markPickerOpen = false
     @Published var tooltip: String?
     @Published var announcement: FlowAnnouncement?
     @Published var keyLabel = "Option ⌥"
@@ -186,8 +195,13 @@ final class FlowPillModel: ObservableObject {
     var dismissAnnouncement: (@MainActor () -> Void)?
 
     func cycleMark() {
-        markKind = markKind.next
-        _ = HeyApexHudSync.sendRailAction("mark:cycle")
+        selectMark(markKind.next)
+    }
+
+    func selectMark(_ next: HeyApexPillMarkKind) {
+        markKind = next
+        HeyApexHudSync.shared.overrideLocalMark(next.rawValue)
+        _ = HeyApexHudSync.sendRailAction("mark:set:\(next.rawValue)")
     }
 }
 
@@ -832,6 +846,8 @@ struct FlowPillView: View {
     @ObservedObject private var hudSync = HeyApexHudSync.shared
     @State private var hoveredControlID: String? = nil
     @State private var markHovered: Bool = false
+    @State private var pickerCardHovered: Bool = false
+    @State private var pickerCloseTask: Task<Void, Never>? = nil
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
@@ -841,6 +857,7 @@ struct FlowPillView: View {
     static let restingHeight: CGFloat = 26
     static let railHeight: CGFloat = 32
     static let liveHeight: CGFloat = 32
+    static let symmetricWingWidth: CGFloat = 138
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -997,8 +1014,18 @@ struct FlowPillView: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: model.announcement)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: model.announcement)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: model.markPickerOpen)
         .animation(.easeOut(duration: 0.14), value: model.tooltip)
+        .onChange(of: model.hovered) { _, isHovered in
+            if !isHovered {
+                pickerCloseTask?.cancel()
+                pickerCloseTask = nil
+                markHovered = false
+                pickerCardHovered = false
+                if model.markPickerOpen { model.markPickerOpen = false }
+            }
+        }
     }
 
     private var bubbleAnchor: UnitPoint {
@@ -1028,6 +1055,29 @@ struct FlowPillView: View {
                 hairline: borderLine,
                 act: { model.announcementAction?() },
                 dismiss: { model.dismissAnnouncement?() }
+            )
+            .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
+        } else if model.markPickerOpen && look == .toolbar {
+            HeyApexMarkPickerPopover(
+                selected: activeMark,
+                isLight: isLightGlass,
+                primaryInk: primaryInk,
+                secondaryInk: secondaryInk,
+                hairline: hairlineColor,
+                chipHoverFill: chipHoverFill,
+                onSelect: { chosen in
+                    model.selectMark(chosen)
+                },
+                onHoverChange: { inside in
+                    pickerCardHovered = inside
+                    if inside {
+                        pickerCloseTask?.cancel()
+                        pickerCloseTask = nil
+                        if !model.markPickerOpen { model.markPickerOpen = true }
+                    } else {
+                        schedulePickerCloseIfNeeded()
+                    }
+                }
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         } else if let text = model.tooltip ?? (vertical ? messageText : nil) {
@@ -1258,46 +1308,63 @@ struct FlowPillView: View {
                 .padding(.vertical, 5)
                 .frame(width: Self.railHeight)
             } else {
-                HStack(spacing: 2.5) {
-                    railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
-                        triggerRailAction("launch:sessions")
+                HStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
+                            triggerRailAction("launch:sessions")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
+                            triggerRailAction("launch:board")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
+                            triggerRailAction("launch:approvals")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
+                            triggerRailAction("launch:dispatch")
+                        }
+                        Spacer(minLength: 0)
+                        railSeparator(verticalBar: true)
                     }
-                    railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
-                        triggerRailAction("launch:board")
-                    }
-                    railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
-                        triggerRailAction("launch:approvals")
-                    }
-                    railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
-                        triggerRailAction("launch:dispatch")
-                    }
-                    railSeparator(verticalBar: true)
+                    .frame(width: Self.symmetricWingWidth)
+
                     centerMarkButton(warn: restWarn)
-                        .padding(.horizontal, 1)
-                    railSeparator(verticalBar: true)
-                    railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
-                        model.dictate?()
-                    }
-                    railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
-                        triggerRailAction("launch:ask")
-                    }
-                    railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
-                        if HeyApexHost.isDesktopRunning {
-                            triggerRailAction("launch:meeting")
-                        } else {
-                            model.toggleNote?()
+                        .frame(width: 28)
+
+                    HStack(spacing: 0) {
+                        railSeparator(verticalBar: true)
+                        Spacer(minLength: 0)
+                        railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
+                            model.dictate?()
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
+                            triggerRailAction("launch:ask")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
+                            if HeyApexHost.isDesktopRunning {
+                                triggerRailAction("launch:meeting")
+                            } else {
+                                model.toggleNote?()
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
+                            triggerRailAction("launch:screen")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
+                            if HeyApexHost.isDesktopRunning {
+                                triggerRailAction("launch:settings")
+                            } else {
+                                model.openHub?()
+                            }
                         }
                     }
-                    railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
-                        triggerRailAction("launch:screen")
-                    }
-                    railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
-                        if HeyApexHost.isDesktopRunning {
-                            triggerRailAction("launch:settings")
-                        } else {
-                            model.openHub?()
-                        }
-                    }
+                    .frame(width: Self.symmetricWingWidth)
                 }
                 .padding(.horizontal, 5)
                 .frame(height: Self.railHeight)
@@ -1312,46 +1379,55 @@ struct FlowPillView: View {
             .padding(verticalBar ? .horizontal : .vertical, 2)
     }
 
+    private func schedulePickerCloseIfNeeded() {
+        pickerCloseTask?.cancel()
+        pickerCloseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(190))
+            guard !Task.isCancelled else { return }
+            if !markHovered && !pickerCardHovered {
+                model.markPickerOpen = false
+            }
+        }
+    }
+
     private func centerMarkButton(warn: Bool) -> some View {
         let mark = activeMark
-        let tipText: String = {
-            let base = "Animation: \(mark.label) · \(mark.next.label) next"
-            if let headline = hudSync.counts.orcaHeadline, !headline.isEmpty {
-                return "\(headline)  ·  \(base)"
-            }
-            return base
-        }()
-
         return Button {
             model.cycleMark()
-            model.tooltip = "Animation: \(model.markKind.label)"
         } label: {
+            let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
                 if isGlassDiscMode {
-                    Circle()
+                    tile
                         .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.74))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                        .overlay(tile.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                } else if markHovered || model.markPickerOpen {
+                    tile.fill(chipHoverFill)
+                    tile.strokeBorder(hairlineColor, lineWidth: 1)
                 }
                 HeyApexVesperMarkView(
                     kind: mark,
                     animated: true,
-                    size: 20,
+                    size: 19,
                     approvalTone: warn,
                     isLight: isLightGlass
                 )
-                .scaleEffect(markHovered ? 1.09 : 1.0)
+                .scaleEffect(markHovered ? 1.08 : 1.0)
                 .animation(.easeOut(duration: 0.14), value: markHovered)
             }
-            .frame(width: 26, height: 26)
-            .contentShape(Circle())
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { inside in
             markHovered = inside
             if inside {
-                model.tooltip = tipText
-            } else if model.tooltip == tipText || (model.tooltip?.hasPrefix("Animation:") == true) {
+                pickerCloseTask?.cancel()
+                pickerCloseTask = nil
                 model.tooltip = nil
+                if !model.markPickerOpen { model.markPickerOpen = true }
+            } else {
+                schedulePickerCloseIfNeeded()
             }
         }
     }
@@ -1725,12 +1801,109 @@ private struct FlowAnnouncementView: View {
     }
 }
 
+private struct HeyApexMarkPickerPopover: View {
+    let selected: HeyApexPillMarkKind
+    let isLight: Bool
+    let primaryInk: Color
+    let secondaryInk: Color
+    let hairline: Color
+    let chipHoverFill: Color
+    let onSelect: (HeyApexPillMarkKind) -> Void
+    let onHoverChange: (Bool) -> Void
+    @State private var hoveredKind: HeyApexPillMarkKind? = nil
+
+    private let columns = [
+        GridItem(.fixed(56), spacing: 5),
+        GridItem(.fixed(56), spacing: 5),
+        GridItem(.fixed(56), spacing: 5),
+        GridItem(.fixed(56), spacing: 5)
+    ]
+
+    var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 6) {
+            HStack {
+                Text("Animations")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(secondaryInk)
+                Spacer(minLength: 8)
+                Text((hoveredKind ?? selected).label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(primaryInk)
+            }
+            .padding(.horizontal, 3)
+
+            LazyVGrid(columns: columns, spacing: 5) {
+                ForEach(HeyApexPillMarkKind.allCases) { item in
+                    let isSelected = item == selected
+                    let isHovered = item == hoveredKind
+                    let cellShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        VStack(spacing: 3.5) {
+                            HeyApexVesperMarkView(
+                                kind: item,
+                                animated: true,
+                                size: 18,
+                                approvalTone: false,
+                                isLight: isLight
+                            )
+                            .frame(width: 20, height: 20)
+
+                            Text(item.shortLabel)
+                                .font(.system(size: 9, weight: isSelected ? .semibold : .medium))
+                                .foregroundColor(isSelected || isHovered ? primaryInk : secondaryInk)
+                                .lineLimit(1)
+                        }
+                        .frame(width: 56, height: 42)
+                        .background(
+                            cellShape.fill(
+                                isSelected
+                                    ? (isLight ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
+                                    : (isHovered ? chipHoverFill : Color.clear)
+                            )
+                        )
+                        .overlay(
+                            cellShape.strokeBorder(
+                                isSelected
+                                    ? (isLight ? Color.black.opacity(0.28) : Color.white.opacity(0.36))
+                                    : (isHovered ? hairline : Color.clear),
+                                lineWidth: 1
+                            )
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside {
+                            hoveredKind = item
+                        } else if hoveredKind == item {
+                            hoveredKind = nil
+                        }
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .background(
+            cardShape
+                .fill(isLight ? Color.white.opacity(0.97) : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.96))
+                .shadow(color: .black.opacity(isLight ? 0.16 : 0.52), radius: 16, y: 6)
+        )
+        .overlay(cardShape.strokeBorder(hairline, lineWidth: 1))
+        .onHover { inside in
+            onHoverChange(inside)
+        }
+    }
+}
+
 // MARK: - Window Controller & Active Slot Handoff
 
 @MainActor
 final class FlowPillController {
-    static let horizontalSize = NSSize(width: 560, height: 150)
-    static let verticalSize   = NSSize(width: 340, height: 390)
+    static let horizontalSize = NSSize(width: 560, height: 240)
+    static let verticalSize   = NSSize(width: 360, height: 420)
 
     static func size(for edge: FlowPillEdge) -> NSSize {
         edge == .bottom ? horizontalSize : verticalSize
@@ -1855,6 +2028,7 @@ final class FlowPillController {
             panel?.orderOut(nil)
             stopWatchingMouse()
             model.hovered = false
+            model.markPickerOpen = false
             model.tooltip = nil
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
@@ -1918,8 +2092,8 @@ final class FlowPillController {
             length = 190
             thickness = 46
         } else if model.hovered {
-            length = 304
-            thickness = 42
+            length = 328
+            thickness = 44
         } else {
             length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 114 : 52
             thickness = 36
@@ -1928,6 +2102,9 @@ final class FlowPillController {
         switch model.edge {
         case .bottom:
             var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
+            if model.markPickerOpen {
+                rects.append(NSRect(x: frame.midX - 142, y: frame.minY + 30, width: 284, height: 205))
+            }
             if model.announcement != nil {
                 rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
             }
@@ -1935,7 +2112,12 @@ final class FlowPillController {
         case .left, .right:
             let left = model.edge == .left
             let pillX = left ? frame.minX : frame.maxX - thickness
-            return [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
+            var rects = [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
+            if model.markPickerOpen {
+                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 276
+                rects.append(NSRect(x: pickerX, y: frame.midY - 102, width: 280, height: 204))
+            }
+            return rects
         }
     }
 
@@ -1956,6 +2138,7 @@ final class FlowPillController {
                 let mouse = NSEvent.mouseLocation
                 if let panel = self.panel, self.hotRects(panel.frame).contains(where: { NSMouseInRect(mouse, $0, false) }) { return }
                 self.model.hovered = false
+                self.model.markPickerOpen = false
                 self.model.tooltip = nil
                 self.panel?.ignoresMouseEvents = true
             }
