@@ -102,6 +102,7 @@
 		422C116E73D2D9A96DAE104D /* MochiLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265262A422C270C1798F4A80 /* MochiLive.swift */; };
 		440AAF9FA27CC3DF7CC9EF51 /* MochiStill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045E7300878138F0AC385920 /* MochiStill.swift */; };
 		44C7DD4E6F3527820DE1E4EA /* PortfolioSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0793C2DA3333A385E075A04E /* PortfolioSettingsView.swift */; };
+		4725CD9BA5AA5296AF49BE3C /* FlowAudioDucking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3383D9D416D69B1B3376A51A /* FlowAudioDucking.swift */; };
 		4755AAC633DCE5DAA6D54A3C /* ServiceDetailRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6AAC67875F84A862BC2A9AF /* ServiceDetailRunner.swift */; };
 		4778852A12726803BCF8B357 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A27178AA6007F7B56901750 /* SessionDetailView.swift */; };
 		4804DA9B3008C5C477E2818C /* FlowHubSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B249C39EA29E941BC52A6126 /* FlowHubSettings.swift */; };
@@ -166,6 +167,7 @@
 		6D158183870434FEDF07E050 /* LocalChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8790ACE9F73BD74640A0F20C /* LocalChat.swift */; };
 		6D71A1FA10C766E465F326D4 /* BotEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66E6F5FC81429871B6F766A8 /* BotEngine.swift */; };
 		6DDBB5EDE6BEFD4225238C28 /* approval.wav in Resources */ = {isa = PBXBuildFile; fileRef = 11FCBBE20532B1F0A184EA06 /* approval.wav */; };
+		6ECC1FB5BF263F68F724F4A4 /* FlowAudioDucking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3383D9D416D69B1B3376A51A /* FlowAudioDucking.swift */; };
 		6F36873F89D0CE12F310700B /* RepoRoutines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3C8D6C55D45DE27DA581EE /* RepoRoutines.swift */; };
 		6FC65C190ED614C664C9BC17 /* SafeWebURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2FDED98F7F6C755A72C97A3 /* SafeWebURL.swift */; };
 		713F32381B1A47C5042063BB /* FlowLanguages.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBB761EA15EABCD584DD012B /* FlowLanguages.swift */; };
@@ -499,6 +501,7 @@
 		3232F258523DD8D09B670363 /* FileDropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDropView.swift; sourceTree = "<group>"; };
 		323F242B14A61A7C071EC115 /* MochiActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MochiActivityAttributes.swift; sourceTree = "<group>"; };
 		324FEF6CF23F9D4A95799431 /* FlowText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowText.swift; sourceTree = "<group>"; };
+		3383D9D416D69B1B3376A51A /* FlowAudioDucking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowAudioDucking.swift; sourceTree = "<group>"; };
 		35CE2B25C51E1F2186416192 /* FlowHubInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowHubInsights.swift; sourceTree = "<group>"; };
 		369F5AFDE37A03A1C25EB262 /* Decisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Decisions.swift; sourceTree = "<group>"; };
 		37147F42613183DBA8896835 /* finish.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = finish.wav; sourceTree = "<group>"; };
@@ -715,6 +718,7 @@
 				56A2317343D062ACCAF4E5BD /* DictationTranscript.swift */,
 				3232F258523DD8D09B670363 /* FileDropView.swift */,
 				0596FD03875A10BD2CCBE332 /* FlowAudioBands.swift */,
+				3383D9D416D69B1B3376A51A /* FlowAudioDucking.swift */,
 				CCF7FA8DEA10FA889A60447B /* FlowCleanup.swift */,
 				ECD4A635006365A493A57B18 /* FlowDictation.swift */,
 				0BFB4C9E1BBD89E2E6319DCC /* FlowHub.swift */,
@@ -1219,6 +1223,7 @@
 				9B0A1CABB8FB8209E20D9B06 /* EntityResolver.swift in Sources */,
 				E776C7D1DE5C62EA8D4BA3E3 /* FileDropView.swift in Sources */,
 				9AB1B9FDB64BC503CD484EAC /* FlowAudioBands.swift in Sources */,
+				4725CD9BA5AA5296AF49BE3C /* FlowAudioDucking.swift in Sources */,
 				53712E2AA1F851324A3CB3CF /* FlowCleanup.swift in Sources */,
 				0BD9756F8AD5C1ECA6B604FB /* FlowDictation.swift in Sources */,
 				6ABDBE19E95D661216B8DE13 /* FlowHub.swift in Sources */,
@@ -1461,6 +1466,7 @@
 				118D3ABA767EE8A7E55B0F8E /* EntityResolver.swift in Sources */,
 				2132477000FD77F7EB234DAA /* FileDropView.swift in Sources */,
 				05F087B838004891988FBA79 /* FlowAudioBands.swift in Sources */,
+				6ECC1FB5BF263F68F724F4A4 /* FlowAudioDucking.swift in Sources */,
 				A225E8D82794DEDCAE672058 /* FlowCleanup.swift in Sources */,
 				49EF271474F09D5251E16552 /* FlowDictation.swift in Sources */,
 				B595A51BC53F255F055798FF /* FlowHub.swift in Sources */,

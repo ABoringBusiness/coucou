@@ -11,6 +11,7 @@ struct HubSettingsPage: View {
     @State private var confirmClear = false
     @State private var showInDock = FlowHubController.showInDock
     @State private var openAtLaunch = FlowHubController.openAtLaunch
+    @State private var duckAudio = FlowAudioDucking.shared.isEnabled
 
     var body: some View {
         HubPageScaffold(title: String(localized: "hub.page.settings")) {
@@ -47,6 +48,18 @@ struct HubSettingsPage: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                }
+                HubDivider()
+                HubRow(title: "Duck background audio", detail: "Lower Mac output volume to 25% while dictating") {
+                    Toggle("", isOn: Binding(
+                        get: { duckAudio },
+                        set: { next in
+                            duckAudio = next
+                            FlowAudioDucking.shared.isEnabled = next
+                        }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
                 }
                 HubDivider()
                 HubRow(title: String(localized: "hub.settings.handsfree"),

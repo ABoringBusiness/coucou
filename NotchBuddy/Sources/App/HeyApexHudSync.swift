@@ -65,6 +65,13 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var markName: String? = nil
     var dictationLanguage: String = "en"
     var dictationAppleFinal: Bool = false
+    var dictationMuteBackground: Bool = true
+    var dictationAudioMode: String = "takeover"
+    var dictationModel: String = "large-v3-turbo"
+    var dictationStyle: String = "clean"
+    var dictationAppendSpace: Bool = true
+    var dictationIndustryPack: String = "realestate"
+    var dictationSnippets: String = ""
 }
 
 /// Live macOS TCC inspector + stale-grant repair for HeyApex Eye (`ai.heyapex.eye`),
@@ -367,6 +374,27 @@ final class HeyApexHudSync: ObservableObject {
         if let af = json["dictationAppleFinal"] as? Bool {
             nextCounts.dictationAppleFinal = af
         }
+        if let mb = json["dictationMuteBackground"] as? Bool {
+            nextCounts.dictationMuteBackground = mb
+        }
+        if let am = json["dictationAudioMode"] as? String, !am.isEmpty {
+            nextCounts.dictationAudioMode = am
+        }
+        if let dm = json["dictationModel"] as? String, !dm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            nextCounts.dictationModel = dm.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let ds = json["dictationStyle"] as? String, !ds.isEmpty {
+            nextCounts.dictationStyle = ds
+        }
+        if let aspace = json["dictationAppendSpace"] as? Bool {
+            nextCounts.dictationAppendSpace = aspace
+        }
+        if let ip = json["dictationIndustryPack"] as? String {
+            nextCounts.dictationIndustryPack = ip
+        }
+        if let sn = json["dictationSnippets"] as? String {
+            nextCounts.dictationSnippets = sn
+        }
         if nextCounts != counts {
             counts = nextCounts
         }
@@ -452,10 +480,17 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
+    static let realEstateTerms: [String] = [
+        "HeyApex", "MLS", "CMA", "escrow", "earnest money", "contingencies",
+        "HOA", "closing disclosure", "appraisal", "counteroffer", "buyer representation",
+        "listing agreement", "pre-approval", "walkthrough", "cap rate"
+    ]
+
     func combinedPromptWords(flowWords: [String]) -> String? {
         var seen = Set<String>()
         var merged: [String] = []
-        for w in flowWords + vocabulary {
+        let packTerms = counts.dictationIndustryPack.lowercased() == "realestate" ? Self.realEstateTerms : []
+        for w in flowWords + vocabulary + packTerms {
             let trimmed = w.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             let key = trimmed.lowercased()

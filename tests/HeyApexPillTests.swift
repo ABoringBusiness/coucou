@@ -14,6 +14,15 @@ final class FlowAudioBands: @unchecked Sendable {
     func consume(_ buffer: AVAudioPCMBuffer) {}
 }
 
+struct TestHudCounts {
+    var dictationModel: String = "large-v3-turbo"
+}
+
+final class HeyApexHudSync: @unchecked Sendable {
+    static let shared = HeyApexHudSync()
+    let counts = TestHudCounts()
+}
+
 private func check(_ cond: @autoclosure () -> Bool, _ msg: String) {
     if !cond() {
         fputs("FAIL: \(msg)\n", stderr)
@@ -42,17 +51,20 @@ struct HeyApexPillTests {
         let turboURL = tmpModels.appendingPathComponent("ggml-large-v3-turbo.bin")
         try Data("x".utf8).write(to: smallURL)
         try Data("y".utf8).write(to: turboURL)
-        let resolvedFastDefault = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "prefers fast CoreML small model by default")
-        check(resolvedFastDefault.url.lastPathComponent == "ggml-small.bin", "picks ggml-small.bin for low-latency dictation")
-        check(resolvedFastDefault.size == "small", "infers small size")
+        let resolvedDefaultTurbo = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "prefers large-v3-turbo model by default")
+        check(resolvedDefaultTurbo.url.lastPathComponent == "ggml-large-v3-turbo.bin", "picks ggml-large-v3-turbo.bin for top dictation accuracy")
+        check(resolvedDefaultTurbo.size == "large-v3-turbo", "infers large-v3-turbo size")
+
+        let resolvedPreferredSmall = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels], preferredModel: "small"), "honors preferredModel argument from hud-settings.json")
+        check(resolvedPreferredSmall.url.lastPathComponent == "ggml-small.bin", "preferredModel=small picks ggml-small.bin")
 
         try "qwen2.5-3b".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
         let ignoredLlm = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "ignores non-ggml LLM in active-model.txt")
-        check(ignoredLlm.url.lastPathComponent == "ggml-small.bin", "falls back to ggml-small.bin when active-model.txt names an LLM")
+        check(ignoredLlm.url.lastPathComponent == "ggml-large-v3-turbo.bin", "falls back to ggml-large-v3-turbo.bin when active-model.txt names an LLM")
 
-        try "large-v3-turbo".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
+        try "small".write(to: tmpModels.appendingPathComponent("active-model.txt"), atomically: true, encoding: .utf8)
         let resolvedActive = try checkUnwrap(ApexSttDaemon.resolveModel(modelsDirectories: [tmpModels]), "honors active-model.txt")
-        check(resolvedActive.url.lastPathComponent == "ggml-large-v3-turbo.bin", "active-model.txt overrides default order")
+        check(resolvedActive.url.lastPathComponent == "ggml-small.bin", "active-model.txt overrides default order")
 
         // 3. JSONL stream_partial dispatch
         let daemon = ApexSttDaemon.shared
@@ -144,6 +156,15 @@ struct HeyApexPillTests {
 
         let islandSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/IslandRootView.swift"), encoding: .utf8)
         check(islandSrc.contains("isLiquidGlassActive") && islandSrc.contains("LiquidGlassBackdropView"), "IslandRootView applies Liquid Glass backdrop and chromatic rim to Notch Island")
+
+        // 5. Clean formatting, Whisper Turbo priority, and CoreAudio ducking checks
+        let cleaned = FlowText.cleanFormat("um hello comma world period new line um send the cma scratch that send the escrow packet", style: "clean", language: "en", hudSnippets: "", appendSpace: true)
+        check(cleaned == "Hello, world.\nSend the escrow packet. ", "FlowText.cleanFormat strips fillers, applies spoken punctuation, handles scratch-that, capitalizes sentences, and appends space (got: \(cleaned))")
+        check(!dictationSrc.contains("let preferFastApple"), "FlowDictation never downgrades Whisper Turbo to stock Apple SFSpeechRecognizer")
+        check(dictationSrc.contains("FlowAudioDucking.shared.duckForDictation()"), "FlowDictation ducks background audio on start")
+        check(dictationSrc.contains("FlowAudioDucking.shared.restoreNow()"), "FlowDictation restores background audio on finish and abort")
+        let duckSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowAudioDucking.swift"), encoding: .utf8)
+        check(duckSrc.contains("kAudioHardwareServiceDeviceProperty_VirtualMainVolume"), "FlowAudioDucking uses sub-millisecond CoreAudio VirtualMainVolume")
 
         print("✓ HeyApexPillTests passed")
     }

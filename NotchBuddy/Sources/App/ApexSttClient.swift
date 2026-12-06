@@ -38,7 +38,7 @@ final class ApexSttDaemon: @unchecked Sendable {
         return nil
     }
 
-    static func resolveModel(modelsDirectories: [URL]? = nil) -> ApexSttModelSpec? {
+    static func resolveModel(modelsDirectories: [URL]? = nil, preferredModel: String? = nil) -> ApexSttModelSpec? {
         let fm = FileManager.default
         let dirs: [URL] = modelsDirectories ?? {
             let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -52,15 +52,30 @@ final class ApexSttDaemon: @unchecked Sendable {
         }()
 
         let preferred: [(file: String, size: String)] = [
+            ("ggml-large-v3-turbo-q5_0.bin", "large-v3-turbo"),
+            ("ggml-large-v3-turbo.bin", "large-v3-turbo"),
             ("ggml-small.en.bin", "small"),
             ("ggml-small.bin", "small"),
             ("ggml-base.en.bin", "base"),
             ("ggml-base.bin", "base"),
-            ("ggml-large-v3-turbo-q5_0.bin", "large-v3-turbo"),
-            ("ggml-large-v3-turbo.bin", "large-v3-turbo"),
             ("ggml-tiny.en.bin", "tiny"),
             ("ggml-tiny.bin", "tiny")
         ]
+
+        if let rawPref = preferredModel?.trimmingCharacters(in: .whitespacesAndNewlines), !rawPref.isEmpty {
+            let prefCandidates = [
+                rawPref.hasSuffix(".bin") ? rawPref : "ggml-\(rawPref).bin",
+                rawPref
+            ].filter { $0.lowercased().hasPrefix("ggml-") && $0.lowercased().hasSuffix(".bin") }
+            for dir in dirs {
+                for name in prefCandidates {
+                    let candidateURL = dir.appendingPathComponent(name)
+                    if fm.fileExists(atPath: candidateURL.path) {
+                        return ApexSttModelSpec(url: candidateURL, size: Self.inferModelSize(from: name))
+                    }
+                }
+            }
+        }
 
         for dir in dirs {
             let activeTxt = dir.appendingPathComponent("active-model.txt")
@@ -117,8 +132,9 @@ final class ApexSttDaemon: @unchecked Sendable {
         }
     }
 
-    func ensureWarm() async throws {
-        guard let binURL = Self.resolveBinaryURL(), let model = Self.resolveModel() else {
+    func ensureWarm(preferredModel: String? = nil) async throws {
+        guard let binURL = Self.resolveBinaryURL(),
+              let model = Self.resolveModel(preferredModel: preferredModel) else {
             throw NSError(domain: "ApexSttDaemon", code: 1, userInfo: [NSLocalizedDescriptionKey: "apex-stt binary or Whisper model unavailable"])
         }
         let needsLoad = try ensureProcessRunning(binaryURL: binURL, modelPath: model.url.path)
@@ -311,8 +327,9 @@ final class ApexSttDictation: @unchecked Sendable {
         guard micGranted else { return }
 
         latestPartialText = ""
+        let preferredModel = HeyApexHudSync.shared.counts.dictationModel
         do {
-            try await ApexSttDaemon.shared.ensureWarm()
+            try await ApexSttDaemon.shared.ensureWarm(preferredModel: preferredModel)
             var startParams: [String: Any] = [:]
             if let language, !language.isEmpty {
                 startParams["language"] = language

@@ -340,21 +340,15 @@ final class FlowDictation: ObservableObject {
         init(engine: FlowEngine, promptWords: String?, languageCode: String?) {
             self.promptWords = promptWords
             self.languageCode = languageCode
-            let preferFastApple = HeyApexHudSync.shared.counts.dictationAppleFinal
-                && SFSpeechRecognizer.authorizationStatus() == .authorized
-            if preferFastApple {
-                apexWhisper = nil
+            if engine == .apexWhisper && ApexSttDaemon.isAvailable {
+                apexWhisper = ApexSttDictation()
                 parakeet = nil
-                let mac = MacDictation()
-                if let languageCode, !languageCode.isEmpty, languageCode != "auto" {
-                    mac.language = languageCode
-                }
-                apple = mac
+                apple = nil
             } else if engine == .parakeet && Parakeet.shared.isReady {
                 apexWhisper = nil
                 parakeet = ParakeetDictation()
                 apple = nil
-            } else if engine == .apexWhisper && ApexSttDaemon.isAvailable {
+            } else if ApexSttDaemon.isAvailable && engine != .apple {
                 apexWhisper = ApexSttDictation()
                 parakeet = nil
                 apple = nil
@@ -440,6 +434,7 @@ final class FlowDictation: ObservableObject {
         pill.model.targetAppName = listen.app?.localizedName
         pill.listen()
         SoundEngine.shared.play("blip")
+        FlowAudioDucking.shared.duckForDictation()
         let bands = self.bands
         startTask = Task { @MainActor [weak self] in
             await listen.start(bands: bands) { [weak self, weak listen] partial in
@@ -452,6 +447,7 @@ final class FlowDictation: ObservableObject {
             guard let self else { return }
             if listen.cancelled { listen.stop(); return }
             if !listen.anyRecording, self.current === listen {
+                FlowAudioDucking.shared.restoreNow()
                 self.logic.reset()
                 self.current = nil
                 self.pill.flash(.failed)
@@ -477,26 +473,40 @@ final class FlowDictation: ObservableObject {
             try? await Task.sleep(for: .milliseconds(Self.tailMilliseconds))
             guard !listen.cancelled else { return }
             let heard = await listen.finish().trimmingCharacters(in: .whitespacesAndNewlines)
+            FlowAudioDucking.shared.restoreNow()
             guard let self, !listen.cancelled else { return }
-            // Replacements and the dictionary, then Claude's clean-up when it is on, then the snippets.
+            // Replacements and the dictionary, then clean filler/punctuation formatting or Claude's clean-up, then snippets.
             let store = FlowStore.shared
             let prepared = store.prepare(heard)
             var body = prepared.text
-            // Prompt mode or translation: one call to Claude does the clean-up too.
+            let hudCounts = HeyApexHudSync.shared.counts
+            let appStyle = store.style(for: listen.app?.bundleIdentifier)
+            let effectiveStyle = (appStyle == .verbatim || hudCounts.dictationStyle == "verbatim") ? "verbatim" : "clean"
             let language = FlowLanguages.language(store.translateTo)
             if (store.promptMode || language != nil), !body.isEmpty {
                 let shaped = await FlowCleanup.transform(body, prompt: store.promptMode, language: language,
-                                                         style: store.style(for: listen.app?.bundleIdentifier),
+                                                         style: appStyle,
                                                          app: listen.app?.localizedName, words: store.words)
                 guard !listen.cancelled else { return }
                 if FlowText.keepsMarks(shaped, prepared.snippets) { body = shaped }
-            } else if store.cleanupEnabled, !body.isEmpty {
-                let cleaned = await FlowCleanup.clean(body, style: store.style(for: listen.app?.bundleIdentifier),
+            } else if store.cleanupEnabled && FlowCleanup.hasKey, !body.isEmpty {
+                let cleaned = await FlowCleanup.clean(body, style: appStyle,
                                                       app: listen.app?.localizedName, words: store.words)
                 guard !listen.cancelled else { return }
                 if FlowText.keepsMarks(cleaned, prepared.snippets) { body = cleaned }
+            } else if !body.isEmpty {
+                body = FlowText.cleanFormat(
+                    body,
+                    style: effectiveStyle,
+                    language: Self.normalizedWhisperLanguage(),
+                    hudSnippets: hudCounts.dictationSnippets,
+                    appendSpace: false
+                )
             }
-            let text = FlowText.finish(body, snippets: prepared.snippets)
+            var text = FlowText.finish(body, snippets: prepared.snippets)
+            if hudCounts.dictationAppendSpace, !text.isEmpty, !text.hasSuffix(" "), !text.hasSuffix("\n") {
+                text += " "
+            }
             if !text.isEmpty {
                 let spoken = (listen.stoppedAt ?? Date()).timeIntervalSince(listen.startedAt)
                 store.record(text: text, app: listen.app?.localizedName, seconds: spoken)
@@ -543,6 +553,7 @@ final class FlowDictation: ObservableObject {
             listen.stop()
         }
         current = nil
+        FlowAudioDucking.shared.restoreNow()
         pill.rest()
     }
 

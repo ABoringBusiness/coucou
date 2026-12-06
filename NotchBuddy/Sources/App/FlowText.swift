@@ -155,4 +155,158 @@ enum FlowText {
         let rounded = thousands >= 100 ? thousands.rounded() : (thousands * 10).rounded() / 10
         return rounded.formatted(.number.precision(.fractionLength(0...1)).locale(locale)) + " k"
     }
+
+    static func cleanFormat(
+        _ raw: String,
+        style: String = "clean",
+        language: String = "en",
+        hudSnippets: String = "",
+        appendSpace: Bool = false
+    ) -> String {
+        var text = raw
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        if style == "verbatim" {
+            return appendSpace ? text + " " : text
+        }
+
+        let isEnglish = language.isEmpty || language == "auto" || language.lowercased().hasPrefix("en")
+        if isEnglish {
+            text = text.replacingOccurrences(
+                of: "\\b(?:um+|uh+|erm|ah)\\b[,\\s]*",
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            text = text.replacingOccurrences(
+                of: "\\b(?:you know|i mean)\\b[,\\s]*",
+                with: "",
+                options: [.regularExpression, .caseInsensitive]
+            )
+            text = applySpokenPunctuation(text)
+            text = applyScratchThat(text)
+            text = cleanSpacing(text)
+        }
+
+        if !hudSnippets.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = applyHudSnippets(text, rawSnippets: hudSnippets)
+        }
+
+        text = sentenceCase(text)
+        if !text.isEmpty && !hasTerminalPunctuation(text) {
+            text = addTerminalPunctuation(text)
+        }
+        if appendSpace && !text.isEmpty && !text.hasSuffix("\n") {
+            text += " "
+        }
+        return text
+    }
+
+    private static func applyScratchThat(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: "\\b(?:scratch that|delete that|erase that|cancel that)\\b",
+            options: [.caseInsensitive]
+        ) else { return input }
+        var next = input
+        for _ in 0..<8 {
+            let ns = next as NSString
+            guard let m = regex.firstMatch(in: next, range: NSRange(location: 0, length: ns.length)) else { break }
+            let before = ns.substring(to: m.range.location).trimmingCharacters(in: .whitespaces)
+            let after = ns.substring(from: m.range.location + m.range.length).trimmingCharacters(in: .whitespaces)
+            let lastDot = [before.lastIndex(of: "."), before.lastIndex(of: "?"), before.lastIndex(of: "!"), before.lastIndex(of: "\n")]
+                .compactMap { $0 }
+                .max()
+            let kept = lastDot.map { String(before[...$0]).trimmingCharacters(in: .whitespaces) } ?? ""
+            next = [kept, after].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        return next
+    }
+
+    private static func applySpokenPunctuation(_ input: String) -> String {
+        let mark = "[,.;:!?]?"
+        let rules: [(String, String)] = [
+            ("\\b(?:new paragraph|next paragraph|new para)\\b\(mark)", "\n\n"),
+            ("\\b(?:new line|next line|line break)\\b\(mark)", "\n"),
+            ("(?:^|\\n|[.!?]\\s+)\\b(?:bullet point|next bullet)\\b\(mark)\\s*", "\n- "),
+            ("[ \\t]*\(mark)[ \\t]*\\bquestion mark\\b\(mark)", "?"),
+            ("[ \\t]*\(mark)[ \\t]*\\b(?:exclamation point|exclamation mark)\\b\(mark)", "!"),
+            ("[ \\t]*\(mark)[ \\t]*\\b(?:full stop|period)\\b\(mark)", "."),
+            ("[ \\t]*\(mark)[ \\t]*\\bcomma\\b\(mark)", ","),
+            ("[ \\t]*\(mark)[ \\t]*\\bcolon\\b\(mark)", ":"),
+            ("[ \\t]*\(mark)[ \\t]*\\bsemicolon\\b\(mark)", ";"),
+            ("\\b(?:open quote|start quote)\\b", "\""),
+            ("\\b(?:close quote|end quote)\\b", "\""),
+            ("\\b(?:open parenthesis|open paren)\\b", "("),
+            ("\\b(?:close parenthesis|close paren)\\b", ")")
+        ]
+        var out = input
+        for (pat, rep) in rules {
+            out = out.replacingOccurrences(of: pat, with: rep, options: [.regularExpression, .caseInsensitive])
+        }
+        return out
+    }
+
+    private static func cleanSpacing(_ input: String) -> String {
+        var out = input
+        let rules: [(String, String)] = [
+            ("[ \\t]+", " "),
+            ("[ \\t]*\\n[ \\t]*", "\n"),
+            ("\\n{3,}", "\n\n"),
+            ("[ \\t]+([,.!?;:%)\\]])", "$1"),
+            ("([(\\[])\\s+", "$1"),
+            ("([,.!?;:])([^\\s\\n\")\\],.!?;:])", "$1 $2"),
+            ("[ \\t]{2,}", " ")
+        ]
+        for (pat, rep) in rules {
+            out = out.replacingOccurrences(of: pat, with: rep, options: .regularExpression)
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func sentenceCase(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: "(^|[.!?]\\s+|\\n+)([\"'(\\[\\s]*)([a-z])") else {
+            return input
+        }
+        let mStr = NSMutableString(string: input)
+        let matches = regex.matches(in: input, range: NSRange(location: 0, length: mStr.length)).reversed()
+        for m in matches where m.numberOfRanges >= 4 {
+            let letterRange = m.range(at: 3)
+            let upper = mStr.substring(with: letterRange).uppercased()
+            mStr.replaceCharacters(in: letterRange, with: upper)
+        }
+        return mStr as String
+    }
+
+    private static func hasTerminalPunctuation(_ text: String) -> Bool {
+        text.range(of: "[.!?][)\"'\\]]*$", options: .regularExpression) != nil
+    }
+
+    private static func addTerminalPunctuation(_ text: String) -> String {
+        if let m = text.range(of: "([)\"'\\]]+)$", options: .regularExpression) {
+            let prefix = text[..<m.lowerBound]
+            let closers = text[m]
+            return "\(prefix).\(closers)"
+        }
+        return "\(text)."
+    }
+
+    private static func applyHudSnippets(_ input: String, rawSnippets: String) -> String {
+        var out = input
+        let lines = rawSnippets.components(separatedBy: .newlines)
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            for sep in ["=>", "->", "="] {
+                if let r = trimmed.range(of: sep) {
+                    let trigger = String(trimmed[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    let expansion = String(trimmed[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if !trigger.isEmpty && !expansion.isEmpty {
+                        out = replacing(trigger, with: expansion, in: out)
+                    }
+                    break
+                }
+            }
+        }
+        return out
+    }
 }

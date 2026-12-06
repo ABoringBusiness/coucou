@@ -111,8 +111,9 @@ final class FlowStore: ObservableObject {
            let parsed = FlowEngine(rawValue: saved) {
             return parsed
         }
+        if ApexSttDaemon.isAvailable { return .apexWhisper }
         if Parakeet.installed { return .parakeet }
-        return ApexSttDaemon.isAvailable ? .apexWhisper : .apple
+        return .apple
     }() {
         didSet {
             UserDefaults.standard.set(engine.rawValue, forKey: Self.engineKey)
