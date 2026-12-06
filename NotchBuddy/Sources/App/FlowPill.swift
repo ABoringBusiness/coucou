@@ -1831,7 +1831,7 @@ private struct HeyApexMarkPickerPopover: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(primaryInk)
             }
-            .padding(.horizontal, 3)
+            .frame(width: 239)
 
             LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(HeyApexPillMarkKind.allCases) { item in
@@ -1886,6 +1886,7 @@ private struct HeyApexMarkPickerPopover: View {
             }
         }
         .padding(8)
+        .fixedSize()
         .background(
             cardShape
                 .fill(isLight ? Color.white.opacity(0.97) : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.96))
