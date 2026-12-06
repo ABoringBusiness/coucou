@@ -415,6 +415,7 @@ final class FlowDictation: ObservableObject {
         current = listen
         bands.reset()
         pill.model.liveTranscript = ""
+        pill.model.targetAppName = listen.app?.localizedName
         pill.listen()
         SoundEngine.shared.play("blip")
         let bands = self.bands

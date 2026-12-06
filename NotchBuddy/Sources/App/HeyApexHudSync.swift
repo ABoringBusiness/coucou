@@ -14,8 +14,8 @@ enum HeyApexPillPolarity: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .dark:  return "Dark glass"
-        case .light: return "Light glass"
+        case .light: return "Editorial Stone"
+        case .dark:  return "Obsidian Dark"
         case .auto:  return "Match app"
         }
     }
@@ -54,6 +54,7 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var restNeedsAttention: Bool = false
     var orcaHeadline: String? = nil
     var desktopPerms = HeyApexAppPermSnapshot()
+    var electronSceneActive: Bool = false
 }
 
 /// Live macOS TCC inspector + stale-grant repair for HeyApex Eye (`ai.heyapex.eye`),
@@ -203,14 +204,14 @@ final class HeyApexPermissionsDoctor: ObservableObject {
 final class HeyApexHudSync: ObservableObject {
     static let shared = HeyApexHudSync()
 
-    static let polarityDefaultsKey = "heyApexPillPolarity"
+    static let polarityDefaultsKey = "heyApexMonolithPolarity"
     static let explicitKeyChoiceDefaultsKey = "heyApexExplicitFlowKeyChosen"
 
     @Published var polarity: HeyApexPillPolarity = {
         if let saved = HeyApexPillPolarity.normalize(UserDefaults.standard.string(forKey: HeyApexHudSync.polarityDefaultsKey)) {
             return saved
         }
-        return .dark
+        return .light
     }() {
         didSet {
             UserDefaults.standard.set(polarity.rawValue, forKey: Self.polarityDefaultsKey)
@@ -357,6 +358,9 @@ final class HeyApexHudSync: ObservableObject {
             nextCounts.restNeedsAttention = (tone == "needs")
         }
         nextCounts.orcaHeadline = (json["orcaHeadline"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let sceneActive = json["electronSceneActive"] as? Bool {
+            nextCounts.electronSceneActive = sceneActive
+        }
         if let perms = json["permissions"] as? [String: Any] {
             nextCounts.desktopPerms = HeyApexAppPermSnapshot(
                 microphone: perms["microphone"] as? Bool,
