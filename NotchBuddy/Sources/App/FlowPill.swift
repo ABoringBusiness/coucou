@@ -15,10 +15,7 @@ enum HeyApexHost {
     }
 
     static var preferElectronPill: Bool {
-        if let explicit = UserDefaults.standard.object(forKey: preferElectronPillKey) as? Bool {
-            return explicit
-        }
-        return true
+        UserDefaults.standard.bool(forKey: preferElectronPillKey)
     }
 
     static var isDesktopRunning: Bool {
@@ -94,21 +91,43 @@ enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
     case comet
     case eyes
     case apex
-    case orbit
     case pulse
+    case orbit
+    case ember
+    case wave
+    case radar
     case rings
+    case reticle
+    case aperture
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .vesper: return "Vesper"
-        case .comet:  return "Comet"
-        case .eyes:   return "Eyes"
-        case .apex:   return "Apex"
-        case .orbit:  return "Orbit"
-        case .pulse:  return "Pulse"
-        case .rings:  return "Rings"
+        case .vesper:   return "Vesper"
+        case .comet:    return "Comet"
+        case .eyes:     return "Eyes"
+        case .apex:     return "Apex"
+        case .pulse:    return "Pulse"
+        case .orbit:    return "Orbit"
+        case .ember:    return "Ember"
+        case .wave:     return "Wave"
+        case .radar:    return "Radar"
+        case .rings:    return "Rings"
+        case .reticle:  return "Optics · Reticle"
+        case .aperture: return "Optics · Aperture"
+        }
+    }
+
+    static func fromBridge(_ raw: String?) -> HeyApexPillMarkKind? {
+        guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
+        if let direct = HeyApexPillMarkKind(rawValue: v) { return direct }
+        switch v {
+        case "swoop", "presence": return .vesper
+        case "cluster", "icons", "quiet": return .orbit
+        case "walle", "eve", "cozmo": return .eyes
+        case "minimal": return .reticle
+        default: return nil
         }
     }
 
@@ -168,6 +187,7 @@ final class FlowPillModel: ObservableObject {
 
     func cycleMark() {
         markKind = markKind.next
+        _ = HeyApexHudSync.sendRailAction("mark:cycle")
     }
 }
 
@@ -203,19 +223,20 @@ private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
-/// Clamped architectural corner shape (`r = min(cornerRadius, min(w, h) * 0.5)`) with zero squircle cat-eye overshoot.
+// MARK: - True Circular Stadium Shape & Zero-Artifact Vibrancy Backdrop
+
 struct CssStadiumShape: InsettableShape {
-    var maxRadius: CGFloat = 9
+    var maxRadius: CGFloat
     var insetAmount: CGFloat = 0
 
     func path(in rect: CGRect) -> Path {
-        let rRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        guard rRect.width > 0, rRect.height > 0 else { return Path() }
-        let r = max(0, min(maxRadius - insetAmount, min(rRect.width, rRect.height) * 0.5))
-        return Path(roundedRect: rRect, cornerRadius: r, style: .circular)
+        let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard insetRect.width > 0, insetRect.height > 0 else { return Path() }
+        let r = max(0, min(maxRadius - insetAmount, min(insetRect.width, insetRect.height) * 0.5))
+        return Path(roundedRect: insetRect, cornerRadius: r, style: .circular)
     }
 
-    func inset(by amount: CGFloat) -> CssStadiumShape {
+    func inset(by amount: CGFloat) -> some InsettableShape {
         var copy = self
         copy.insetAmount += amount
         return copy
@@ -241,16 +262,23 @@ struct HeyApexGlassBackdrop: NSViewRepresentable {
         updateView(nsView)
     }
 
-    private func updateView(_ v: MaskedVisualEffectView) {
+    private func updateView(_ v: NSVisualEffectView) {
         v.material = isLight ? .popover : .hudWindow
         v.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
-        v.needsLayout = true
+        let r = min(cornerRadius, max(1, min(v.bounds.width, v.bounds.height) * 0.5))
+        v.layer?.cornerRadius = r
+        v.layer?.cornerCurve = .circular
+        v.layer?.masksToBounds = true
+        if v.bounds.width > 2, v.bounds.height > 2 {
+            v.maskImage = Self.capsuleMaskImage(size: v.bounds.size, radius: r)
+        }
     }
 
     static func capsuleMaskImage(size: NSSize, radius: CGFloat) -> NSImage {
+        let clampedR = min(radius, min(size.width, size.height) * 0.5)
         let img = NSImage(size: size, flipped: false) { rect in
             NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            NSBezierPath(roundedRect: rect, xRadius: clampedR, yRadius: clampedR).fill()
             return true
         }
         img.capInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
@@ -260,7 +288,7 @@ struct HeyApexGlassBackdrop: NSViewRepresentable {
 }
 
 final class MaskedVisualEffectView: NSVisualEffectView {
-    var cornerRadius: CGFloat = 9 {
+    var cornerRadius: CGFloat = 22 {
         didSet {
             if oldValue != cornerRadius { needsLayout = true }
         }
@@ -270,23 +298,60 @@ final class MaskedVisualEffectView: NSVisualEffectView {
         super.layout()
         guard bounds.width > 2, bounds.height > 2 else { return }
         let r = min(cornerRadius, min(bounds.width, bounds.height) * 0.5)
-        maskImage = HeyApexGlassBackdrop.capsuleMaskImage(size: bounds.size, radius: r)
+        layer?.cornerRadius = r
+        layer?.cornerCurve = .circular
+        maskImage = HeyApexGlassBackdrop.capsuleMaskImage(size: bounds, radius: r)
+    }
+
+    private static func capsuleMaskImage(size: NSRect, radius: CGFloat) -> NSImage {
+        HeyApexGlassBackdrop.capsuleMaskImage(size: size.size, radius: radius)
     }
 }
 
-// MARK: - Vesper 5-Ring Harmonic Fluid Torus
+extension HeyApexGlassBackdrop {
+    static func capsuleMaskImage(size: NSRect, radius: CGFloat) -> NSImage {
+        capsuleMaskImage(size: size.size, radius: radius)
+    }
+}
+
+// MARK: - 12 Live 60fps Signature Marks (Vesper Fluid Torus + Full Mark Ring)
 
 struct HeyApexVesperMarkView: View {
     var kind: HeyApexPillMarkKind = .vesper
     var animated: Bool
-    var size: CGFloat = 14
+    var size: CGFloat = 20
     var approvalTone: Bool = false
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animated)) { timeline in
             Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
                 let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
-                Self.drawVesperFluidTorus(context: &context, size: canvasSize, t: t, approval: approvalTone)
+                switch kind {
+                case .vesper:
+                    Self.drawVesperFluidTorus(context: &context, size: canvasSize, t: t, approval: approvalTone)
+                case .comet:
+                    Self.drawComet(context: &context, size: canvasSize, t: t)
+                case .eyes:
+                    Self.drawEyes(context: &context, size: canvasSize, t: t)
+                case .apex:
+                    Self.drawApex(context: &context, size: canvasSize, t: t)
+                case .orbit:
+                    Self.drawOrbit(context: &context, size: canvasSize, t: t)
+                case .pulse:
+                    Self.drawPulse(context: &context, size: canvasSize, t: t)
+                case .rings:
+                    Self.drawRings(context: &context, size: canvasSize, t: t)
+                case .ember:
+                    Self.drawEmber(context: &context, size: canvasSize, t: t)
+                case .wave:
+                    Self.drawWave(context: &context, size: canvasSize, t: t)
+                case .radar:
+                    Self.drawRadar(context: &context, size: canvasSize, t: t)
+                case .reticle:
+                    Self.drawReticle(context: &context, size: canvasSize, t: t)
+                case .aperture:
+                    Self.drawAperture(context: &context, size: canvasSize, t: t)
+                }
             }
         }
         .frame(width: size, height: size)
@@ -300,54 +365,348 @@ struct HeyApexVesperMarkView: View {
         let maxR = min(size.width, size.height) * 0.45
         guard maxR > 1 else { return }
 
-        let stops: [Gradient.Stop] = approval
-            ? [
-                .init(color: Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255).opacity(0.96), location: 0.0),
-                .init(color: Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255).opacity(0.95), location: 1.0)
-            ]
-            : [
-                .init(color: Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.96), location: 0.0),
-                .init(color: Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.94), location: 0.55),
-                .init(color: Color(red: 99 / 255, green: 102 / 255, blue: 241 / 255).opacity(0.96), location: 1.0)
-            ]
+        let stops: [Gradient.Stop] = approval ? [
+            .init(color: Color(red: 255 / 255, green: 190 / 255, blue: 52 / 255).opacity(0.96), location: 0.0),
+            .init(color: Color(red: 255 / 255, green: 122 / 255, blue: 69 / 255).opacity(0.92), location: 0.55),
+            .init(color: Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.96), location: 1.0)
+        ] : [
+            .init(color: Color(red: 20 / 255, green: 241 / 255, blue: 120 / 255).opacity(0.96), location: 0.0),
+            .init(color: Color(red: 34 / 255, green: 230 / 255, blue: 255 / 255).opacity(0.92), location: 0.52),
+            .init(color: Color(red: 79 / 255, green: 70 / 255, blue: 229 / 255).opacity(0.95), location: 1.0)
+        ]
 
         let shading = GraphicsContext.Shading.linearGradient(
             Gradient(stops: stops),
-            startPoint: CGPoint(x: 0, y: 0),
-            endPoint: CGPoint(x: size.width, y: size.height)
+            startPoint: CGPoint(x: cx, y: cy - maxR),
+            endPoint: CGPoint(x: cx, y: cy + maxR)
         )
 
-        let rings = 4
-        let lw = max(1.15, maxR * 0.16)
+        let rings = 5
+        let lw = max(1.15, maxR * 0.15)
         for b in 0..<rings {
             let frac = Double(b) / Double(rings - 1)
-            let baseFrac = 0.50 + frac * 0.36
-            let phase = Double(b) * 0.85
+            let baseFrac = 0.46 + frac * 0.38
+            let phase = Double(b) * 0.78
             var path = Path()
-            for s in 0...44 {
-                let ang = (Double(s) / 44.0) * Double.pi * 2.0
-                let w = sin(ang * 3.0 + t * 1.55 + phase) * 0.135
-                let r = Double(maxR) * baseFrac * (1.0 + w)
+            for s in 0...48 {
+                let ang = (Double(s) / 48.0) * Double.pi * 2.0
+                let w1 = sin(ang * 3.0 + t * 1.35 + phase) * 0.52
+                let w2 = cos(ang * 5.0 - t * 0.98 - phase * 0.7) * 0.32
+                let r = Double(maxR) * baseFrac * (1.0 + (w1 + w2) * 0.125)
                 let pt = CGPoint(x: cx + CGFloat(cos(ang) * r), y: cy + CGFloat(sin(ang) * r))
                 if s == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
             }
             path.closeSubpath()
             var sub = context
-            sub.opacity = 0.42 + sin(frac * Double.pi) * 0.52
+            sub.opacity = 0.38 + sin(frac * Double.pi) * 0.54
             sub.stroke(path, with: shading, style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    private static let emerald = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+    private static let cyan = Color(red: 34 / 255, green: 211 / 255, blue: 238 / 255)
+
+    private static func drawComet(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let center = CGPoint(x: 16 * s, y: 16 * s)
+        let r = 11.5 * s
+        var track = Path()
+        track.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        var cTrack = context
+        cTrack.opacity = 0.24
+        cTrack.stroke(track, with: .color(emerald), style: StrokeStyle(lineWidth: 2.0 * s))
+
+        let baseAng = (t.truncatingRemainder(dividingBy: 3.2) / 3.2) * Double.pi * 2.0 - Double.pi * 0.5
+        for i in (0...4).reversed() {
+            let ang = baseAng - Double(i) * 0.24
+            let dotR = (2.4 - CGFloat(i) * 0.24) * s
+            let pt = CGPoint(x: center.x + CGFloat(cos(ang)) * r, y: center.y + CGFloat(sin(ang)) * r)
+            var sub = context
+            sub.opacity = i == 0 ? 1.0 : max(0.14, 0.72 - Double(i) * 0.15)
+            sub.fill(Path(ellipseIn: CGRect(x: pt.x - dotR, y: pt.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(emerald))
+        }
+    }
+
+    private static func drawEyes(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let blinkCycle = t.truncatingRemainder(dividingBy: 4.2)
+        let scaleY: CGFloat = (blinkCycle > 3.95) ? 0.16 : 1.0
+        let driftX = CGFloat(sin(t * 0.9)) * 1.4 * s
+        for xBase in [11.2, 20.8] {
+            let w = 4.2 * s
+            let h = max(1.4 * s, 9.2 * s * scaleY)
+            let rect = CGRect(x: CGFloat(xBase) * s - w * 0.5 + driftX, y: 16 * s - h * 0.5, width: w, height: h)
+            context.fill(Path(roundedRect: rect, cornerRadius: w * 0.5), with: .color(emerald))
+        }
+    }
+
+    private static func drawApex(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        var tri = Path()
+        tri.move(to: CGPoint(x: 16 * s, y: 5.5 * s))
+        tri.addLine(to: CGPoint(x: 26 * s, y: 24.5 * s))
+        tri.addLine(to: CGPoint(x: 6 * s, y: 24.5 * s))
+        tri.closeSubpath()
+        var sub = context
+        sub.opacity = 0.78 + 0.22 * sin(t * 2.2)
+        sub.stroke(tri, with: .color(emerald), style: StrokeStyle(lineWidth: 2.3 * s, lineJoin: .round))
+    }
+
+    private static func drawOrbit(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let coreR = 3.2 * s
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(emerald))
+        let r = 10.8 * s
+        var ring = context
+        ring.opacity = 0.28
+        ring.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+        let ang = t * 1.9
+        let sat = CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r)
+        let satR = 2.3 * s
+        context.fill(Path(ellipseIn: CGRect(x: sat.x - satR, y: sat.y - satR, width: satR * 2, height: satR * 2)), with: .color(cyan))
+    }
+
+    private static func drawPulse(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let phase = (t * 0.85).truncatingRemainder(dividingBy: 1.0)
+        let waveR = (4.0 + CGFloat(phase) * 10.0) * s
+        var ring = context
+        ring.opacity = (1.0 - phase) * 0.78
+        ring.stroke(Path(ellipseIn: CGRect(x: c.x - waveR, y: c.y - waveR, width: waveR * 2, height: waveR * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.8 * s))
+        let coreR = 4.2 * s
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(emerald))
+    }
+
+    private static func drawRings(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        for idx in 0..<3 {
+            let r = (5.0 + CGFloat(idx) * 3.4) * s
+            var sub = context
+            sub.opacity = 0.42 + 0.35 * sin(t * 2.0 + Double(idx) * 0.9)
+            sub.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(idx == 1 ? cyan : emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+        }
+    }
+
+    private static func drawEmber(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let r = (8.8 + CGFloat(sin(t * 2.6)) * 1.4) * s
+        let grad = GraphicsContext.Shading.linearGradient(
+            Gradient(colors: [
+                Color(red: 1.0, green: 45 / 255, blue: 85 / 255),
+                Color(red: 1.0, green: 140 / 255, blue: 0),
+                Color(red: 1.0, green: 220 / 255, blue: 80 / 255)
+            ]),
+            startPoint: CGPoint(x: c.x - r, y: c.y + r),
+            endPoint: CGPoint(x: c.x + r, y: c.y - r)
+        )
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: grad, style: StrokeStyle(lineWidth: 2.6 * s))
+    }
+
+    private static func drawWave(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let mid = size.height * 0.5
+        var p = Path()
+        for i in 0...24 {
+            let u = Double(i) / 24.0
+            let env = sin(u * Double.pi)
+            let y = mid + CGFloat(sin(u * Double.pi * 3.0 + t * 3.4) * env) * size.height * 0.30
+            let pt = CGPoint(x: size.width * (0.12 + 0.76 * CGFloat(u)), y: y)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        context.stroke(p, with: .color(emerald), style: StrokeStyle(lineWidth: max(1.6, size.width * 0.085), lineCap: .round))
+    }
+
+    private static func drawRadar(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let r = 11 * s
+        var outer = context
+        outer.opacity = 0.30
+        outer.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.6 * s))
+        let ang = t * 2.4
+        var needle = Path()
+        needle.move(to: c)
+        needle.addLine(to: CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r))
+        context.stroke(needle, with: .color(emerald), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+    }
+
+    private static func drawReticle(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let r = 9.5 * s
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(emerald), style: StrokeStyle(lineWidth: 1.7 * s))
+        let dotR = (2.1 + CGFloat(sin(t * 2.5)) * 0.4) * s
+        context.fill(Path(ellipseIn: CGRect(x: c.x - dotR, y: c.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(cyan))
+    }
+
+    private static func drawAperture(context: inout GraphicsContext, size: CGSize, t: Double) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let r = 10.5 * s
+        for i in 0..<6 {
+            let base = Double(i) * (Double.pi / 3.0) + t * 0.65
+            var arc = Path()
+            arc.addArc(center: c, radius: r, startAngle: .radians(base), endAngle: .radians(base + 0.72), clockwise: false)
+            context.stroke(arc, with: .color(i % 2 == 0 ? emerald : cyan), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
         }
     }
 }
 
-// MARK: - Sub-Pixel Dual-Thread Laser-Silk Wave (Shared by Write Blade & Studio Telemetry Blade)
+// MARK: - 1:1 Vector Icons from electron/hud/pill/open-rail.js (24x24 viewBox, 1.7px stroke)
+
+enum ElectronRailGlyph: CaseIterable {
+    case sessions
+    case board
+    case approvals
+    case dispatch
+    case dictate
+    case ask
+    case meeting
+    case screen
+    case settings
+}
+
+struct ElectronRailIconView: View {
+    let glyph: ElectronRailGlyph
+    let color: Color
+    var size: CGFloat = 14.5
+
+    var body: some View {
+        Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
+            let s = min(canvasSize.width, canvasSize.height) / 24.0
+            let stroke = StrokeStyle(lineWidth: 1.75 * s, lineCap: .round, lineJoin: .round)
+
+            switch glyph {
+            case .sessions:
+                let rect = CGRect(x: 3 * s, y: 4 * s, width: 18 * s, height: 16 * s)
+                context.stroke(Path(roundedRect: rect, cornerRadius: 3 * s), with: .color(color), style: stroke)
+                var lines = Path()
+                lines.move(to: CGPoint(x: 7 * s, y: 9 * s))
+                lines.addLine(to: CGPoint(x: 13 * s, y: 9 * s))
+                lines.move(to: CGPoint(x: 7 * s, y: 13 * s))
+                lines.addLine(to: CGPoint(x: 11 * s, y: 13 * s))
+                context.stroke(lines, with: .color(color), style: stroke)
+
+            case .board:
+                let c1 = CGRect(x: 3 * s, y: 4 * s, width: 5 * s, height: 16 * s)
+                let c2 = CGRect(x: 10 * s, y: 4 * s, width: 5 * s, height: 11 * s)
+                let c3 = CGRect(x: 17 * s, y: 4 * s, width: 4 * s, height: 7 * s)
+                context.stroke(Path(roundedRect: c1, cornerRadius: 1.6 * s), with: .color(color), style: stroke)
+                context.stroke(Path(roundedRect: c2, cornerRadius: 1.6 * s), with: .color(color), style: stroke)
+                context.stroke(Path(roundedRect: c3, cornerRadius: 1.6 * s), with: .color(color), style: stroke)
+
+            case .approvals:
+                var shield = Path()
+                shield.move(to: CGPoint(x: 12 * s, y: 3 * s))
+                shield.addLine(to: CGPoint(x: 20 * s, y: 7 * s))
+                shield.addLine(to: CGPoint(x: 20 * s, y: 12 * s))
+                shield.addCurve(
+                    to: CGPoint(x: 12 * s, y: 21 * s),
+                    control1: CGPoint(x: 20 * s, y: 16.4 * s),
+                    control2: CGPoint(x: 16.8 * s, y: 19.6 * s)
+                )
+                shield.addCurve(
+                    to: CGPoint(x: 4 * s, y: 12 * s),
+                    control1: CGPoint(x: 7.2 * s, y: 19.6 * s),
+                    control2: CGPoint(x: 4 * s, y: 16.4 * s)
+                )
+                shield.addLine(to: CGPoint(x: 4 * s, y: 7 * s))
+                shield.closeSubpath()
+                context.stroke(shield, with: .color(color), style: stroke)
+
+                var check = Path()
+                check.move(to: CGPoint(x: 9 * s, y: 12 * s))
+                check.addLine(to: CGPoint(x: 11 * s, y: 14 * s))
+                check.addLine(to: CGPoint(x: 15 * s, y: 10 * s))
+                context.stroke(check, with: .color(color), style: stroke)
+
+            case .dispatch:
+                var arrow = Path()
+                arrow.move(to: CGPoint(x: 4 * s, y: 12 * s))
+                arrow.addLine(to: CGPoint(x: 14 * s, y: 12 * s))
+                arrow.move(to: CGPoint(x: 11 * s, y: 8 * s))
+                arrow.addLine(to: CGPoint(x: 15 * s, y: 12 * s))
+                arrow.addLine(to: CGPoint(x: 11 * s, y: 16 * s))
+                context.stroke(arrow, with: .color(color), style: stroke)
+                let node = CGRect(x: 17 * s, y: 10 * s, width: 4 * s, height: 4 * s)
+                context.stroke(Path(ellipseIn: node), with: .color(color), style: stroke)
+
+            case .dictate:
+                let mic = CGRect(x: 9 * s, y: 3 * s, width: 6 * s, height: 11 * s)
+                context.stroke(Path(roundedRect: mic, cornerRadius: 3 * s), with: .color(color), style: stroke)
+                var stand = Path()
+                stand.addArc(
+                    center: CGPoint(x: 12 * s, y: 11 * s),
+                    radius: 7 * s,
+                    startAngle: .degrees(0),
+                    endAngle: .degrees(180),
+                    clockwise: false
+                )
+                stand.move(to: CGPoint(x: 12 * s, y: 18 * s))
+                stand.addLine(to: CGPoint(x: 12 * s, y: 21 * s))
+                context.stroke(stand, with: .color(color), style: stroke)
+
+            case .ask:
+                var star = Path()
+                star.move(to: CGPoint(x: 12 * s, y: 4 * s))
+                star.addLine(to: CGPoint(x: 13.8 * s, y: 9.4 * s))
+                star.addLine(to: CGPoint(x: 19 * s, y: 11 * s))
+                star.addLine(to: CGPoint(x: 13.8 * s, y: 12.6 * s))
+                star.addLine(to: CGPoint(x: 12 * s, y: 18 * s))
+                star.addLine(to: CGPoint(x: 10.2 * s, y: 12.6 * s))
+                star.addLine(to: CGPoint(x: 5 * s, y: 11 * s))
+                star.addLine(to: CGPoint(x: 10.2 * s, y: 9.4 * s))
+                star.closeSubpath()
+                context.stroke(star, with: .color(color), style: stroke)
+
+            case .meeting:
+                let outer = CGRect(x: 4 * s, y: 4 * s, width: 16 * s, height: 16 * s)
+                context.stroke(Path(ellipseIn: outer), with: .color(color), style: stroke)
+                let inner = CGRect(x: 8.8 * s, y: 8.8 * s, width: 6.4 * s, height: 6.4 * s)
+                context.fill(Path(ellipseIn: inner), with: .color(color))
+
+            case .screen:
+                let mon = CGRect(x: 3 * s, y: 5 * s, width: 18 * s, height: 13 * s)
+                context.stroke(Path(roundedRect: mon, cornerRadius: 2.5 * s), with: .color(color), style: stroke)
+                var base = Path()
+                base.move(to: CGPoint(x: 8 * s, y: 21 * s))
+                base.addLine(to: CGPoint(x: 16 * s, y: 21 * s))
+                context.stroke(base, with: .color(color), style: stroke)
+
+            case .settings:
+                let center = CGRect(x: 9 * s, y: 9 * s, width: 6 * s, height: 6 * s)
+                context.stroke(Path(ellipseIn: center), with: .color(color), style: stroke)
+                var rays = Path()
+                let segments: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                    (12, 3, 12, 5.5), (12, 18.5, 12, 21),
+                    (3, 12, 5.5, 12), (18.5, 12, 21, 12),
+                    (5.6, 5.6, 7.4, 7.4), (16.6, 16.6, 18.4, 18.4),
+                    (18.4, 5.6, 16.6, 7.4), (7.4, 16.6, 5.6, 18.4)
+                ]
+                for (x1, y1, x2, y2) in segments {
+                    rays.move(to: CGPoint(x: x1 * s, y: y1 * s))
+                    rays.addLine(to: CGPoint(x: x2 * s, y: y2 * s))
+                }
+                context.stroke(rays, with: .color(color), style: stroke)
+            }
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Sub-Pixel Laser-Silk Wave & Acoustic Dictation Bars
 
 struct LaserSilkWaveView: View {
     var bands: FlowAudioBands? = nil
     var active: Bool = true
     var thinking: Bool = false
     var isLight: Bool = false
-    var width: CGFloat = 60
-    var height: CGFloat = 18
+    var width: CGFloat = 48
+    var height: CGFloat = 16
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !active)) { timeline in
@@ -359,24 +718,25 @@ struct LaserSilkWaveView: View {
                         return 0.34 + 0.16 * sin(t * 5.2)
                     }
                     if rawLevels.isEmpty {
-                        return 0.26 + 0.18 * max(0, sin(t * 2.5) * cos(t * 1.2))
+                        return 0.24 + 0.18 * max(0, sin(t * 2.4) * cos(t * 1.1))
                     }
                     let sum = rawLevels.reduce(Float(0), +)
-                    return min(1.0, max(0.18, Double(sum) / Double(max(1, rawLevels.count)) * 1.4))
+                    return min(1.0, max(0.14, Double(sum) / Double(max(1, rawLevels.count)) * 1.35))
                 }()
 
                 let mid = size.height * 0.5
                 let threads: [(freq: Double, speed: Double, amp: Double, alpha: Double, color: Color, lw: CGFloat)] = [
-                    (2.2, 4.5, 0.34, 0.52, Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255), 1.3),
-                    (3.0, -3.8, 0.40, 0.95, isLight ? Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255) : Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255), 1.55)
+                    (2.2, 4.4, 0.38, 0.38, Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255), 1.15),
+                    (3.1, -3.6, 0.42, 0.64, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255), 1.25),
+                    (1.8, 5.8, 0.46, 0.96, isLight ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255) : Color.white, 1.35)
                 ]
 
-                let steps = max(28, Int(size.width / 1.8))
+                let steps = max(24, Int(size.width / 2))
                 for th in threads {
                     var path = Path()
                     for i in 0...steps {
                         let u = Double(i) / Double(steps)
-                        let env = pow(sin(u * Double.pi), 1.5)
+                        let env = pow(sin(u * Double.pi), 1.6)
                         let y = mid + CGFloat(sin(u * Double.pi * 2.0 * th.freq + t * th.speed) * Double(size.height) * th.amp * env * meanEnergy)
                         let pt = CGPoint(x: CGFloat(u) * size.width, y: y)
                         if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
@@ -392,21 +752,77 @@ struct LaserSilkWaveView: View {
     }
 }
 
-// MARK: - HeyApex Editorial Monolith Dock (Signature A — Zero Wispr-Flow Bean)
+struct ElectronDictateBarsView: View {
+    let bands: FlowAudioBands
+    let smoother: FlowLevelSmoother
+    let thinking: Bool
+    let isLight: Bool
+    var width: CGFloat = 52
+    var height: CGFloat = 18
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            Canvas(opaque: false, rendersAsynchronously: false) { context, size in
+                let levels = smoother.frame(at: timeline.date, target: bands.levels, thinking: thinking)
+                let pitch: CGFloat = 5.0
+                let maxPairs = max(2, min(6, Int(floor((size.width - 6) / (pitch * 2)))))
+                let cx = size.width * 0.5
+                let mid = size.height * 0.5
+                let t = timeline.date.timeIntervalSinceReferenceDate
+
+                let shading = GraphicsContext.Shading.linearGradient(
+                    Gradient(stops: isLight ? [
+                        .init(color: Color(red: 11 / 255, green: 138 / 255, blue: 82 / 255), location: 0.0),
+                        .init(color: Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255), location: 1.0)
+                    ] : [
+                        .init(color: Color(red: 92 / 255, green: 242 / 255, blue: 166 / 255), location: 0.0),
+                        .init(color: Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255), location: 0.55),
+                        .init(color: Color(red: 34 / 255, green: 230 / 255, blue: 255 / 255), location: 1.0)
+                    ]),
+                    startPoint: CGPoint(x: 0, y: mid),
+                    endPoint: CGPoint(x: size.width, y: mid)
+                )
+
+                for p in 0..<maxPairs {
+                    let levelIdx = min(levels.count - 1, p)
+                    let base = levels[safe: levelIdx] ?? 0
+                    let breathe = 0.14 + 0.08 * sin(t * 4.8 + Double(p) * 0.65)
+                    let energy = min(1.0, max(breathe, base))
+                    let falloff = 1.0 - (Double(p) / Double(max(1, maxPairs))) * 0.34
+                    let barH = max(3.2, size.height * 0.86 * CGFloat(energy * falloff))
+                    let barW: CGFloat = 2.2
+                    let offset = (CGFloat(p) + 0.5) * pitch
+
+                    for sign in [-1.0, 1.0] {
+                        let x = cx + CGFloat(sign) * offset - barW * 0.5
+                        let rect = CGRect(x: x, y: mid - barH * 0.5, width: barW, height: barH)
+                        context.fill(Path(roundedRect: rect, cornerRadius: barW * 0.5), with: shading)
+                    }
+                }
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Sleek Native Swift Bottom Pill (Zero Clipping, Full 9-Control Open Rail & Live Settings Sync)
 
 struct FlowPillView: View {
     @ObservedObject var model: FlowPillModel
     @ObservedObject private var themeObserver = PaceThemeObserver.shared
     @ObservedObject private var hudSync = HeyApexHudSync.shared
-    @State private var hoveredID: String? = nil
+    @State private var hoveredControlID: String? = nil
+    @State private var markHovered: Bool = false
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
-    /// Sharp architectural 9pt Monolith radius at rest; 12pt on expanded Command Bar & Write Blade.
-    static let monolithRestRadius: CGFloat = 9
-    static let deckRadius: CGFloat = 12
-    static let restingHeight: CGFloat = 26
-    static let deckHeight: CGFloat = 38
+    static let unifiedRadius: CGFloat = 22
+    static let restingWidth: CGFloat = 46
+    static let restingHeight: CGFloat = 28
+    static let railHeight: CGFloat = 34
+    static let liveHeight: CGFloat = 34
+    static let railWingLength: CGFloat = 128
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -425,47 +841,140 @@ struct FlowPillView: View {
 
     private var open: Bool { look != .resting }
     private var vertical: Bool { model.edge != .bottom }
-    private var isEditorialStone: Bool {
-        hudSync.polarity.resolvesLight(paletteIsLight: true)
-    }
 
-    private var activeRadius: CGFloat {
-        look == .resting ? Self.monolithRestRadius : Self.deckRadius
-    }
-
-    private var chassisFill: Color {
-        if isEditorialStone {
-            return Color.white.opacity(open ? 0.95 : 0.93)
+    private var activeMark: HeyApexPillMarkKind {
+        if let bridged = HeyApexPillMarkKind.fromBridge(hudSync.counts.markName) {
+            return bridged
         }
-        return Color(red: 11 / 255, green: 13 / 255, blue: 18 / 255).opacity(open ? 0.93 : 0.90)
+        return model.markKind
+    }
+
+    private var activeSkin: String {
+        hudSync.counts.pillStyle.lowercased()
+    }
+
+    private var isLightGlass: Bool {
+        if activeSkin == "clean" || activeSkin == "white" { return true }
+        if activeSkin == "midnight" || activeSkin == "black" || activeSkin == "ember" || activeSkin == "dusk" { return false }
+        return hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
+    }
+
+    private var isHoverOnlyHousing: Bool {
+        hudSync.counts.pillFill == "hover" && look == .resting
+    }
+
+    private var isGlassDiscMode: Bool {
+        hudSync.counts.pillFill == "glass" && (look == .resting || look == .toolbar)
     }
 
     private var primaryInk: Color {
-        isEditorialStone
-            ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255)
+        if activeSkin == "ember" { return .white }
+        return isLightGlass
+            ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
             : Color(red: 244 / 255, green: 245 / 255, blue: 247 / 255)
     }
 
     private var secondaryInk: Color {
-        isEditorialStone
-            ? Color(red: 82 / 255, green: 88 / 255, blue: 102 / 255)
-            : Color(red: 160 / 255, green: 166 / 255, blue: 180 / 255)
+        isLightGlass
+            ? Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
+            : Color(red: 196 / 255, green: 200 / 255, blue: 208 / 255)
+    }
+
+    private var chipHoverFill: Color {
+        if activeSkin == "ember" { return Color.black.opacity(0.24) }
+        return isLightGlass
+            ? Color.black.opacity(0.065)
+            : Color.white.opacity(0.10)
     }
 
     private var borderLine: Color {
-        isEditorialStone
-            ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255).opacity(0.13)
+        if isHoverOnlyHousing || isGlassDiscMode { return .clear }
+        if activeSkin == "ember" { return .clear }
+        return isLightGlass
+            ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255).opacity(0.12)
             : Color.white.opacity(0.14)
     }
 
-    private var innerHighlight: Color {
-        isEditorialStone ? Color.white.opacity(0.95) : Color.white.opacity(0.16)
+    private var hairlineColor: Color {
+        isLightGlass
+            ? Color.black.opacity(0.11)
+            : Color.white.opacity(0.13)
     }
 
-    private var hoverChipBg: Color {
-        isEditorialStone
-            ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255).opacity(0.06)
-            : Color.white.opacity(0.10)
+    private var specularTopColor: Color {
+        if isHoverOnlyHousing || isGlassDiscMode { return .clear }
+        return isLightGlass ? Color.white.opacity(0.88) : Color.white.opacity(0.20)
+    }
+
+    private var cutoutRingColor: Color {
+        isLightGlass
+            ? Color(red: 246 / 255, green: 247 / 255, blue: 249 / 255)
+            : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255)
+    }
+
+    @ViewBuilder
+    private func stadiumFill(shape: CssStadiumShape) -> some View {
+        if isHoverOnlyHousing || isGlassDiscMode {
+            Color.clear
+        } else if activeSkin == "ember" {
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color(red: 1.0, green: 45 / 255, blue: 85 / 255),
+                        Color(red: 1.0, green: 106 / 255, blue: 0),
+                        Color(red: 200 / 255, green: 1.0, blue: 0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        } else if activeSkin == "dusk" {
+            ZStack {
+                shape.fill(Color(red: 15 / 255, green: 15 / 255, blue: 18 / 255))
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 81 / 255, green: 91 / 255, blue: 212 / 255),
+                            Color(red: 221 / 255, green: 42 / 255, blue: 123 / 255),
+                            Color(red: 245 / 255, green: 133 / 255, blue: 41 / 255)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.6
+                )
+            }
+        } else if activeSkin == "apex" && !isLightGlass {
+            ZStack {
+                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
+                shape.fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 92 / 255, green: 242 / 255, blue: 166 / 255).opacity(0.24),
+                            Color(red: 13 / 255, green: 19 / 255, blue: 16 / 255).opacity(0.76)
+                        ],
+                        center: .topLeading,
+                        startRadius: 2,
+                        endRadius: 64
+                    )
+                )
+            }
+        } else if activeSkin == "midnight" {
+            ZStack {
+                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
+                shape.fill(Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255).opacity(0.84))
+            }
+        } else if isLightGlass {
+            ZStack {
+                HeyApexGlassBackdrop(isLight: true, cornerRadius: Self.unifiedRadius)
+                shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.92 : 0.78))
+            }
+        } else {
+            ZStack {
+                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
+                shape.fill(Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(open ? 0.68 : 0.62))
+            }
+        }
     }
 
     var body: some View {
@@ -477,11 +986,11 @@ struct FlowPillView: View {
                 VStack(spacing: 6) {
                     Spacer(minLength: 0)
                     bubble
-                    monolithSurface
+                    pillSurface
                 }
             case .left:
                 HStack(spacing: 6) {
-                    monolithSurface
+                    pillSurface
                     bubble
                     Spacer(minLength: 0)
                 }
@@ -489,12 +998,13 @@ struct FlowPillView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     bubble
-                    monolithSurface
+                    pillSurface
                 }
             }
         }
         .frame(width: size.width, height: size.height)
-        .animation(.spring(response: 0.26, dampingFraction: 0.85), value: model.announcement)
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: model.announcement)
+        .animation(.easeOut(duration: 0.14), value: model.tooltip)
     }
 
     private var bubbleAnchor: UnitPoint {
@@ -518,7 +1028,7 @@ struct FlowPillView: View {
         if let announcement = model.announcement {
             FlowAnnouncementView(
                 announcement: announcement,
-                isLight: isEditorialStone,
+                isLight: isLightGlass,
                 primaryInk: primaryInk,
                 secondaryInk: secondaryInk,
                 hairline: borderLine,
@@ -526,27 +1036,49 @@ struct FlowPillView: View {
                 dismiss: { model.dismissAnnouncement?() }
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
+        } else if let text = model.tooltip ?? (vertical ? messageText : nil) {
+            let tipShape = CssStadiumShape(maxRadius: 12)
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(primaryInk)
+                .padding(.horizontal, 10)
+                .frame(height: 23)
+                .background(
+                    ZStack {
+                        HeyApexGlassBackdrop(isLight: isLightGlass, cornerRadius: 12)
+                        tipShape.fill(
+                            isLightGlass
+                                ? Color.white.opacity(0.86)
+                                : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(0.78)
+                        )
+                    }
+                    .clipShape(tipShape)
+                    .compositingGroup()
+                    .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.36), radius: 8, y: 3)
+                )
+                .overlay(tipShape.strokeBorder(hairlineColor, lineWidth: 1))
+                .fixedSize()
+                .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         }
     }
 
-    private var monolithSurface: some View {
-        let shape = CssStadiumShape(maxRadius: activeRadius)
-        return monolithContent
+    private var pillSurface: some View {
+        let shape = CssStadiumShape(maxRadius: Self.unifiedRadius)
+        return pillContent
             .fixedSize()
             .background(
-                ZStack {
-                    HeyApexGlassBackdrop(isLight: isEditorialStone, cornerRadius: activeRadius)
-                    shape.fill(chassisFill)
-                }
-                .clipShape(CssStadiumShape(maxRadius: activeRadius))
-                .compositingGroup()
-                .shadow(
-                    color: isEditorialStone
-                        ? Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255).opacity(open ? 0.20 : 0.15)
-                        : Color.black.opacity(open ? 0.52 : 0.38),
-                    radius: open ? 14 : 8,
-                    y: open ? 5 : 3
-                )
+                stadiumFill(shape: shape)
+                    .clipShape(CssStadiumShape(maxRadius: Self.unifiedRadius))
+                    .compositingGroup()
+                    .shadow(
+                        color: (isHoverOnlyHousing || isGlassDiscMode)
+                            ? .clear
+                            : (isLightGlass
+                                ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255).opacity(open ? 0.18 : 0.13)
+                                : Color.black.opacity(open ? 0.54 : 0.42)),
+                        radius: open ? 14 : 9,
+                        y: open ? 5 : 3
+                    )
             )
             .overlay(
                 ZStack {
@@ -555,7 +1087,7 @@ struct FlowPillView: View {
                         .stroke(
                             LinearGradient(
                                 stops: [
-                                    .init(color: innerHighlight, location: 0.0),
+                                    .init(color: specularTopColor, location: 0.0),
                                     .init(color: .clear, location: 0.45)
                                 ],
                                 startPoint: .top,
@@ -568,7 +1100,7 @@ struct FlowPillView: View {
                 .allowsHitTesting(false)
             )
             .contextMenu {
-                Section("Monolith Surface") {
+                Section("Bottom Pill Look") {
                     ForEach(HeyApexPillPolarity.allCases) { pol in
                         Button {
                             hudSync.polarity = pol
@@ -581,237 +1113,350 @@ struct FlowPillView: View {
                         }
                     }
                 }
+                Section("Animation Mark") {
+                    ForEach(HeyApexPillMarkKind.allCases) { mk in
+                        Button {
+                            model.markKind = mk
+                        } label: {
+                            if activeMark == mk {
+                                Label(mk.label, systemImage: "checkmark")
+                            } else {
+                                Text(mk.label)
+                            }
+                        }
+                    }
+                }
                 Divider()
                 Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
                 Button("Dictate Hands-Free") { model.dictate?() }
-                Button(model.noteStartedAt == nil ? "Start Meeting Note" : "Stop Meeting Note") { model.toggleNote?() }
+                Button(model.noteStartedAt == nil ? "Start Meeting Note (⌥M)" : "Stop Meeting Note") {
+                    if HeyApexHost.isDesktopRunning {
+                        triggerRailAction("launch:meeting")
+                    } else {
+                        model.toggleNote?()
+                    }
+                }
                 Divider()
-                Button("Open HeyApex Studio…") { model.openHub?() }
+                if HeyApexHost.isDesktopRunning {
+                    Button("HeyApex Settings… (⌘,)") { triggerRailAction("launch:settings") }
+                }
+                Button("HeyApex Eye Studio…") { model.openHub?() }
             }
-            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: look)
-            .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 8)
+            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: look)
+            .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 4)
     }
 
-    @ViewBuilder private var monolithContent: some View {
+    @ViewBuilder private var pillContent: some View {
         switch look {
         case .resting:
-            editorialMonolithRest
+            restingCapsule
         case .toolbar:
-            architecturalHoverDeck
+            openRailContent
         case .note:
             noteContent
         case .handsFree:
-            handsFreeWriteBlade
+            handsFreeDictationContent
         case .live:
-            architecturalWriteBlade
+            liveDictationContent
         case .message:
             messageContent
         }
     }
 
-    // MARK: - 1. Signature A: Editorial Monolith Key (9pt Sharp Stone Frame + Inset Obsidian Vesper Tile)
+    // MARK: - 1. Sleek Resting Capsule (Mark or 5-Icon Mode, Zero Clutter)
 
-    private var editorialMonolithRest: some View {
+    @ViewBuilder private var restingCapsule: some View {
         let approvalsCount = max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
         let sessionsCount = max(hudSync.counts.sessions, AppState.shared.tasks.count)
         let count = approvalsCount > 0 ? approvalsCount : max(hudSync.counts.restCount, sessionsCount)
         let needsAttention = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
-        return Group {
-            if vertical {
-                VStack(spacing: 5) {
-                    obsidianCoreTile(animated: false, approval: needsAttention)
-                    Circle()
-                        .fill(needsAttention ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255) : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
-                        .frame(width: 5, height: 5)
+        if hudSync.counts.restStyle == "icons" && !vertical {
+            HStack(spacing: 6) {
+                ForEach([ElectronRailGlyph.meeting, .dispatch, .ask, .sessions, .settings], id: \.self) { g in
+                    ElectronRailIconView(glyph: g, color: secondaryInk.opacity(0.86), size: 13.5)
                 }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 3)
-            } else {
-                HStack(spacing: 6) {
-                    obsidianCoreTile(animated: false, approval: needsAttention)
-
-                    Text("Apex")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(-0.12)
-                        .foregroundColor(primaryInk)
-
-                    Circle()
-                        .fill(needsAttention ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255) : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
-                        .frame(width: 5, height: 5)
-
-                    if count > 0 {
-                        Text(count > 9 ? "9+" : "\(count)")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                            .foregroundColor(needsAttention ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255) : secondaryInk)
-                    }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: Self.restingHeight)
+            .overlay(alignment: .topTrailing) {
+                if count > 0 {
+                    pillBadge(count: count, warn: needsAttention)
+                        .padding(.top, 2)
+                        .padding(.trailing, 3)
                 }
-                .padding(.leading, 3.5)
-                .padding(.trailing, 8.5)
-                .frame(height: Self.restingHeight)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                triggerRailAction("launch:ask")
+            }
+        } else {
+            ZStack {
+                if isGlassDiscMode {
+                    Circle()
+                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.62))
+                        .frame(width: 28, height: 28)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                }
+                HeyApexVesperMarkView(
+                    kind: activeMark,
+                    animated: false,
+                    size: 19,
+                    approvalTone: needsAttention
+                )
+            }
+            .frame(
+                width: vertical ? Self.restingHeight : Self.restingWidth,
+                height: vertical ? Self.restingWidth : Self.restingHeight
+            )
+            .overlay(alignment: .topTrailing) {
+                if count > 0 {
+                    pillBadge(count: count, warn: needsAttention)
+                        .padding(.top, 2)
+                        .padding(.trailing, 3)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                triggerRailAction("launch:ask")
             }
         }
     }
 
-    private func obsidianCoreTile(animated: Bool, approval: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .circular)
-                .fill(isEditorialStone ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : Color.white.opacity(0.09))
-            HeyApexVesperMarkView(kind: model.markKind, animated: animated, size: 13, approvalTone: approval)
-        }
-        .frame(width: 20, height: 19)
-    }
+    // MARK: - 2. Full 9-Control Symmetric Open Rail (1:1 Parity with Electron open-rail.js)
 
-    // MARK: - 2. Hover Architectural Command Bar (Matches heyapex_vs_clicky_10x_preview.html 1:1)
-
-    private var architecturalHoverDeck: some View {
+    private var openRailContent: some View {
         let sessionsCount = max(hudSync.counts.sessions, AppState.shared.tasks.count)
+        let boardCount = hudSync.counts.board
         let approvalsCount = max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
+        let restCount = approvalsCount > 0 ? approvalsCount : max(hudSync.counts.restCount, sessionsCount)
+        let restWarn = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
         return Group {
             if vertical {
-                VStack(spacing: 4) {
-                    primaryVisionButton(compact: true)
-                    deckButton(id: "write", title: "Write", kbd: model.keySymbol, badge: nil, warn: false) {
-                        model.dictate?()
-                    }
-                    deckButton(id: "note", title: "Note", kbd: "⌥M", badge: nil, warn: false) {
-                        if HeyApexHost.isDesktopRunning {
-                            triggerRailAction("launch:meeting")
-                        } else {
-                            model.toggleNote?()
-                        }
-                    }
-                    deckButton(id: "studio", title: "Studio", kbd: "⌘,", badge: nil, warn: false) {
-                        model.openHub?()
-                    }
-                }
-                .padding(5)
-            } else {
-                HStack(spacing: 4) {
-                    primaryVisionButton(compact: false)
-
-                    deckButton(id: "write", title: "Dictate", kbd: model.keySymbol, badge: nil, warn: false) {
-                        model.dictate?()
-                    }
-
-                    deckButton(id: "note", title: "Note Call", kbd: "⌥M", badge: nil, warn: false) {
-                        if HeyApexHost.isDesktopRunning {
-                            triggerRailAction("launch:meeting")
-                        } else {
-                            model.toggleNote?()
-                        }
-                    }
-
-                    Rectangle()
-                        .fill(borderLine)
-                        .frame(width: 1, height: 16)
-                        .padding(.horizontal, 2)
-
-                    deckButton(
-                        id: "agents",
-                        title: "Agents",
-                        kbd: nil,
-                        badge: sessionsCount > 0 ? "\(sessionsCount)" : nil,
-                        warn: false
-                    ) {
+                VStack(spacing: 3) {
+                    railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
                         triggerRailAction("launch:sessions")
                     }
-
-                    if approvalsCount > 0 {
-                        deckButton(
-                            id: "approvals",
-                            title: "Approvals",
-                            kbd: nil,
-                            badge: "\(approvalsCount)",
-                            warn: true
-                        ) {
-                            NotificationCenter.default.post(name: .hookReveal, object: nil)
-                            triggerRailAction("launch:approvals")
+                    railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
+                        triggerRailAction("launch:board")
+                    }
+                    railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
+                        triggerRailAction("launch:approvals")
+                    }
+                    railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
+                        triggerRailAction("launch:dispatch")
+                    }
+                    railSeparator(verticalBar: false)
+                    centerMarkButton(restCount: restCount, warn: restWarn)
+                    railSeparator(verticalBar: false)
+                    railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
+                        model.dictate?()
+                    }
+                    railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
+                        triggerRailAction("launch:ask")
+                    }
+                    railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
+                        if HeyApexHost.isDesktopRunning {
+                            triggerRailAction("launch:meeting")
+                        } else {
+                            model.toggleNote?()
                         }
                     }
-
-                    deckButton(id: "studio", title: "Studio", kbd: "⌘,", badge: nil, warn: false) {
-                        model.openHub?()
+                    railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
+                        triggerRailAction("launch:screen")
+                    }
+                    railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
+                        if HeyApexHost.isDesktopRunning {
+                            triggerRailAction("launch:settings")
+                        } else {
+                            model.openHub?()
+                        }
                     }
                 }
+                .padding(.vertical, 6)
+                .frame(width: Self.railHeight)
+            } else {
+                HStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
+                            triggerRailAction("launch:sessions")
+                        }
+                        railControl(id: "board", glyph: .board, label: "Board", tip: "⌥B", count: boardCount, warn: false) {
+                            triggerRailAction("launch:board")
+                        }
+                        railControl(id: "approvals", glyph: .approvals, label: "Approvals", tip: "⌥A", count: approvalsCount, warn: true) {
+                            triggerRailAction("launch:approvals")
+                        }
+                        railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
+                            triggerRailAction("launch:dispatch")
+                        }
+                        railSeparator(verticalBar: true)
+                    }
+                    .frame(width: Self.railWingLength, alignment: .trailing)
+
+                    centerMarkButton(restCount: restCount, warn: restWarn)
+                        .padding(.horizontal, 2)
+
+                    HStack(spacing: 2.5) {
+                        railSeparator(verticalBar: true)
+                        railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
+                            model.dictate?()
+                        }
+                        railControl(id: "ask", glyph: .ask, label: "Ask", tip: "⌃⌥", count: 0, warn: false) {
+                            triggerRailAction("launch:ask")
+                        }
+                        railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
+                            if HeyApexHost.isDesktopRunning {
+                                triggerRailAction("launch:meeting")
+                            } else {
+                                model.toggleNote?()
+                            }
+                        }
+                        railControl(id: "screen", glyph: .screen, label: "Screen", tip: "⌥C", count: 0, warn: false) {
+                            triggerRailAction("launch:screen")
+                        }
+                        railControl(id: "settings", glyph: .settings, label: "Settings", tip: "⌘,", count: 0, warn: false) {
+                            if HeyApexHost.isDesktopRunning {
+                                triggerRailAction("launch:settings")
+                            } else {
+                                model.openHub?()
+                            }
+                        }
+                    }
+                    .frame(width: Self.railWingLength, alignment: .leading)
+                }
                 .padding(.horizontal, 6)
-                .padding(.vertical, 5)
+                .frame(height: Self.railHeight)
             }
         }
     }
 
-    private func primaryVisionButton(compact: Bool) -> some View {
-        let fg = isEditorialStone ? Color.white : Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255)
-        let bg = isEditorialStone ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : Color.white
+    private func railSeparator(verticalBar: Bool) -> some View {
+        Rectangle()
+            .fill(hairlineColor)
+            .frame(width: verticalBar ? 1 : 15, height: verticalBar ? 15 : 1)
+            .padding(verticalBar ? .horizontal : .vertical, 2)
+    }
+
+    private func centerMarkButton(restCount: Int, warn: Bool) -> some View {
+        let mark = activeMark
+        let tipText: String = {
+            let base = "Animation: \(mark.label) · \(mark.next.label) next"
+            if let headline = hudSync.counts.orcaHeadline, !headline.isEmpty {
+                return "\(headline)  ·  \(base)"
+            }
+            return base
+        }()
+
         return Button {
-            triggerRailAction("launch:ask")
+            model.cycleMark()
+            model.tooltip = "Animation: \(model.markKind.label)"
         } label: {
-            HStack(spacing: 6) {
-                HeyApexVesperMarkView(kind: model.markKind, animated: true, size: 13)
-                Text(compact ? "Ask" : "See & Ask")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(fg)
-                if !compact {
-                    Text("⌃⌥")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(fg.opacity(0.62))
+            ZStack {
+                if isGlassDiscMode {
+                    Circle()
+                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.66))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                }
+                HeyApexVesperMarkView(
+                    kind: mark,
+                    animated: true,
+                    size: 20,
+                    approvalTone: warn
+                )
+                .scaleEffect(markHovered ? 1.09 : 1.0)
+                .animation(.easeOut(duration: 0.14), value: markHovered)
+            }
+            .frame(width: 26, height: 26)
+            .overlay(alignment: .topTrailing) {
+                if restCount > 0 {
+                    pillBadge(count: restCount, warn: warn)
+                        .offset(x: 2, y: -1)
                 }
             }
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .circular).fill(bg))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func deckButton(
-        id: String,
-        title: String,
-        kbd: String?,
-        badge: String?,
-        warn: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        let isHovered = hoveredID == id
-        return Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(primaryInk.opacity(isHovered ? 1.0 : 0.84))
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 10.5, weight: .bold).monospacedDigit())
-                        .foregroundColor(
-                            warn
-                                ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255)
-                                : (isEditorialStone ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
-                        )
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .circular)
-                                .fill(warn ? Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255).opacity(0.16) : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255).opacity(0.16))
-                        )
-                } else if let kbd {
-                    Text(kbd)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(secondaryInk.opacity(0.75))
-                }
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .circular)
-                    .fill(isHovered ? hoverChipBg : Color.clear)
-            )
-            .contentShape(Rectangle())
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { inside in
-            hoveredID = inside ? id : (hoveredID == id ? nil : hoveredID)
+            markHovered = inside
+            if inside {
+                model.tooltip = tipText
+            } else if model.tooltip == tipText || (model.tooltip?.hasPrefix("Animation:") == true) {
+                model.tooltip = nil
+            }
         }
+    }
+
+    private func railControl(
+        id: String,
+        glyph: ElectronRailGlyph,
+        label: String,
+        tip: String,
+        count: Int,
+        warn: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredControlID == id
+        let tipString = "\(label)  \(tip)"
+        return Button(action: action) {
+            ZStack {
+                if isGlassDiscMode {
+                    Circle()
+                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(isHovered ? 0.78 : 0.60))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                } else {
+                    Circle()
+                        .fill(isHovered ? chipHoverFill : Color.clear)
+                    Circle()
+                        .strokeBorder(isHovered ? hairlineColor : Color.clear, lineWidth: 1)
+                }
+                ElectronRailIconView(
+                    glyph: glyph,
+                    color: (isGlassDiscMode ? Color.white : primaryInk).opacity(isHovered ? 1.0 : 0.80),
+                    size: 14.5
+                )
+            }
+            .frame(width: 24, height: 24)
+            .overlay(alignment: .topTrailing) {
+                if count > 0 {
+                    pillBadge(count: count, warn: warn)
+                        .offset(x: 2, y: -2)
+                }
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .onHover { inside in
+            if inside {
+                hoveredControlID = id
+                model.tooltip = tipString
+            } else {
+                if hoveredControlID == id { hoveredControlID = nil }
+                if model.tooltip == tipString { model.tooltip = nil }
+            }
+        }
+    }
+
+    private func pillBadge(count: Int, warn: Bool) -> some View {
+        let bg = warn
+            ? Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
+            : Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+        let fg = warn
+            ? Color(red: 26 / 255, green: 15 / 255, blue: 0 / 255)
+            : Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255)
+        return Text(count > 9 ? "9+" : "\(count)")
+            .font(.system(size: 8.5, weight: .heavy).monospacedDigit())
+            .foregroundColor(fg)
+            .padding(.horizontal, 3)
+            .frame(minWidth: 12.5, minHeight: 12.5)
+            .background(Capsule().fill(bg))
+            .overlay(
+                Capsule()
+                    .stroke(cutoutRingColor, lineWidth: 1.5)
+            )
+            .allowsHitTesting(false)
     }
 
     private func triggerRailAction(_ actionId: String) {
@@ -831,172 +1476,231 @@ struct FlowPillView: View {
             } else {
                 model.openHub?()
             }
+        case "launch:sessions", "launch:board", "launch:approvals", "launch:dispatch", "launch:meeting", "launch:settings":
+            if HeyApexHost.isDesktopInstalled {
+                HeyApexHost.openDesktop(deepLink: "heyapex://home")
+            } else {
+                model.openHub?()
+            }
         default:
             model.openHub?()
         }
     }
 
-    // MARK: - 3. Architectural Write Blade (Hold ⌥ — Obsidian App Tag + Live Words + Laser-Silk Thread)
+    // MARK: - 3. Sleek Native Dictation Stadium (Symmetrical Flanking Waves + Streaming Words)
 
-    private var activeAppTag: String {
-        let raw = (model.targetAppName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty || raw == "HeyApex Eye" { return "WRITE" }
-        let short = String(raw.prefix(12))
-        return "WRITE · \(short.uppercased())"
-    }
-
-    @ViewBuilder private var architecturalWriteBlade: some View {
+    @ViewBuilder private var liveDictationContent: some View {
         let trimmed = model.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasWords = !trimmed.isEmpty
         if vertical {
             VStack(spacing: 8) {
-                Circle()
-                    .fill(Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255))
-                    .frame(width: 6, height: 6)
-                LaserSilkWaveView(bands: bands, active: true, thinking: model.phase == .thinking, isLight: isEditorialStone, width: 22, height: 44)
+                recordingDot
+                ElectronDictateBarsView(
+                    bands: bands,
+                    smoother: smoother,
+                    thinking: model.phase == .thinking,
+                    isLight: isLightGlass,
+                    width: 20,
+                    height: 44
+                )
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 7)
+            .padding(.vertical, 12)
+            .frame(width: Self.liveHeight)
         } else {
-            HStack(spacing: 11) {
-                HStack(spacing: 5.5) {
-                    Circle()
-                        .fill(model.phase == .thinking ? Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255) : Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255))
-                        .frame(width: 5.5, height: 5.5)
-                    Text(model.phase == .thinking ? "FINISHING" : activeAppTag)
-                        .font(.system(size: 10.5, weight: .bold))
+            HStack(spacing: 8) {
+                recordingDot
+                if let appName = model.targetAppName, !appName.isEmpty, !hasWords {
+                    Text(appName.uppercased())
+                        .font(.system(size: 9.5, weight: .bold))
                         .tracking(0.4)
-                        .foregroundColor(.white)
+                        .foregroundColor(secondaryInk.opacity(0.75))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 9)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .circular)
-                        .fill(isEditorialStone ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : Color.white.opacity(0.13))
-                )
-
-                Text(trimmed.isEmpty ? (model.phase == .thinking ? "Polishing text…" : "Speak to write…") : String(trimmed.suffix(52)))
-                    .font(.system(size: 13, weight: .medium))
-                    .tracking(-0.1)
-                    .foregroundColor(trimmed.isEmpty ? secondaryInk : primaryInk)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .frame(minWidth: 120, maxWidth: 280, alignment: .leading)
-                    .contentTransition(.interpolate)
-                    .animation(.easeOut(duration: 0.15), value: trimmed)
-
-                LaserSilkWaveView(
+                ElectronDictateBarsView(
                     bands: bands,
-                    active: true,
+                    smoother: smoother,
                     thinking: model.phase == .thinking,
-                    isLight: isEditorialStone,
-                    width: 58,
+                    isLight: isLightGlass,
+                    width: hasWords ? 36 : 54,
                     height: 18
                 )
-
-                Text(model.keySymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(secondaryInk)
+                if hasWords {
+                    liveWordsLabel(trimmed: trimmed)
+                    ElectronDictateBarsView(
+                        bands: bands,
+                        smoother: smoother,
+                        thinking: model.phase == .thinking,
+                        isLight: isLightGlass,
+                        width: 36,
+                        height: 18
+                    )
+                } else if model.phase == .thinking {
+                    Text("Finishing…")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(primaryInk)
+                        .lineLimit(1)
+                }
+                if model.phase != .thinking {
+                    keycapBadge
+                }
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
-            .frame(height: Self.deckHeight)
+            .padding(.horizontal, 12)
+            .frame(height: Self.liveHeight)
         }
     }
 
-    @ViewBuilder private var handsFreeWriteBlade: some View {
+    @ViewBuilder private var handsFreeDictationContent: some View {
         let trimmed = model.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
-        HStack(spacing: 10) {
-            squareActionButton(symbol: "xmark", primary: false) { model.cancelDictation?() }
-
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255))
-                    .frame(width: 5.5, height: 5.5)
-                Text(activeAppTag)
-                    .font(.system(size: 10.5, weight: .bold))
-                    .tracking(0.4)
-                    .foregroundColor(.white)
+        let hasWords = !trimmed.isEmpty
+        if vertical {
+            VStack(spacing: 7) {
+                handsFreeActionBtn(symbol: "xmark", filled: false) { model.cancelDictation?() }
+                ElectronDictateBarsView(bands: bands, smoother: smoother, thinking: false, isLight: isLightGlass, width: 20, height: 42)
+                handsFreeActionBtn(symbol: "checkmark", filled: true) { model.finishDictation?() }
+            }
+            .padding(.vertical, 8)
+            .frame(width: Self.liveHeight)
+        } else {
+            HStack(spacing: 8) {
+                handsFreeActionBtn(symbol: "xmark", filled: false) { model.cancelDictation?() }
+                ElectronDictateBarsView(
+                    bands: bands,
+                    smoother: smoother,
+                    thinking: false,
+                    isLight: isLightGlass,
+                    width: hasWords ? 34 : 52,
+                    height: 18
+                )
+                if hasWords {
+                    liveWordsLabel(trimmed: trimmed)
+                    ElectronDictateBarsView(
+                        bands: bands,
+                        smoother: smoother,
+                        thinking: false,
+                        isLight: isLightGlass,
+                        width: 34,
+                        height: 18
+                    )
+                }
+                handsFreeActionBtn(symbol: "checkmark", filled: true) { model.finishDictation?() }
             }
             .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .circular)
-                    .fill(isEditorialStone ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : Color.white.opacity(0.13))
-            )
-
-            Text(trimmed.isEmpty ? "Hands-free dictation…" : String(trimmed.suffix(48)))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(trimmed.isEmpty ? secondaryInk : primaryInk)
-                .lineLimit(1)
-                .truncationMode(.head)
-                .frame(minWidth: 120, maxWidth: 250, alignment: .leading)
-
-            LaserSilkWaveView(bands: bands, active: true, thinking: false, isLight: isEditorialStone, width: 48, height: 18)
-
-            squareActionButton(symbol: "checkmark", primary: true) { model.finishDictation?() }
+            .frame(height: Self.liveHeight)
         }
-        .padding(.horizontal, 7)
-        .frame(height: Self.deckHeight)
     }
 
-    private func squareActionButton(symbol: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        let bg: Color = primary
-            ? (isEditorialStone ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255))
-            : hoverChipBg
-        let fg: Color = primary
-            ? (isEditorialStone ? .white : Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255))
-            : primaryInk
-        return Button(action: action) {
+    private var recordingDot: some View {
+        Circle()
+            .fill(
+                model.phase == .thinking
+                    ? Color(red: 167 / 255, green: 124 / 255, blue: 255 / 255)
+                    : Color(red: 255 / 255, green: 45 / 255, blue: 67 / 255)
+            )
+            .frame(width: 6.5, height: 6.5)
+    }
+
+    private var keycapBadge: some View {
+        Text(model.keySymbol)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundColor(primaryInk)
+            .padding(.horizontal, 6)
+            .frame(height: 18)
+            .background(Capsule().fill(chipHoverFill))
+    }
+
+    private func liveWordsLabel(trimmed: String) -> some View {
+        let visibleTail = String(trimmed.suffix(48))
+        return Text(visibleTail)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(primaryInk)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(maxWidth: 230, alignment: .leading)
+    }
+
+    private func handsFreeActionBtn(symbol: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(fg)
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 7, style: .circular).fill(bg))
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundColor(filled ? Color(red: 4 / 255, green: 21 / 255, blue: 12 / 255) : primaryInk)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle().fill(
+                        filled
+                            ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+                            : chipHoverFill
+                    )
+                )
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 4. Meeting Note & Status States
+    // MARK: - 4. Standalone Meeting Note & Status States
 
     @ViewBuilder private var noteContent: some View {
         if let start = model.noteStartedAt {
-            HStack(spacing: 9) {
-                HStack(spacing: 5) {
-                    Circle().fill(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255)).frame(width: 5.5, height: 5.5)
-                    Text("REC")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.5)
-                        .foregroundColor(.white)
+            Group {
+                if vertical {
+                    VStack(spacing: 6) {
+                        notePieces(start: start)
+                    }
+                    .padding(.vertical, 10)
+                    .frame(width: Self.liveHeight)
+                } else {
+                    HStack(spacing: 8) {
+                        notePieces(start: start)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: Self.liveHeight)
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 22)
-                .background(RoundedRectangle(cornerRadius: 6, style: .circular).fill(Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255)))
-
-                TimelineView(.periodic(from: start, by: 1)) { context in
-                    Text(NoteBuilder.clock(context.date.timeIntervalSince(start)))
-                        .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
-                        .foregroundColor(primaryInk)
-                }
-
-                squareActionButton(symbol: "stop.fill", primary: false) { model.stopNote?() }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 34)
         }
     }
 
-    @ViewBuilder private var messageContent: some View {
-        HStack(spacing: 8) {
-            obsidianCoreTile(animated: false, approval: model.phase == .failed)
-            Text(messageText ?? "")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
+    @ViewBuilder private func notePieces(start: Date) -> some View {
+        Circle()
+            .fill(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+            .frame(width: 6.5, height: 6.5)
+        TimelineView(.periodic(from: start, by: 1)) { context in
+            Text(NoteBuilder.clock(context.date.timeIntervalSince(start)))
+                .font(.system(size: vertical ? 10 : 12, weight: .semibold).monospacedDigit())
+                .foregroundColor(primaryInk)
                 .lineLimit(1)
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 12)
-        .frame(height: 32)
+        Button { model.stopNote?() } label: {
+            RoundedRectangle(cornerRadius: 1.8, style: .continuous)
+                .fill(primaryInk)
+                .frame(width: 6.5, height: 6.5)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(chipHoverFill))
+        }
+        .buttonStyle(.plain)
+        .help(String(localized: "notes.stop"))
+    }
+
+    @ViewBuilder private var messageContent: some View {
+        Group {
+            if vertical {
+                VStack(spacing: 7) {
+                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 15)
+                    Image(systemName: model.phase == .failed ? "mic.slash.fill" : "doc.on.clipboard.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
+                }
+                .padding(.vertical, 11)
+                .frame(width: Self.liveHeight)
+            } else {
+                HStack(spacing: 8) {
+                    HeyApexVesperMarkView(kind: activeMark, animated: false, size: 16)
+                    Text(messageText ?? "")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(model.phase == .failed ? Pace.fail : primaryInk)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: Self.liveHeight)
+            }
+        }
     }
 }
 
@@ -1010,7 +1714,7 @@ private struct FlowAnnouncementView: View {
     let dismiss: () -> Void
 
     var body: some View {
-        let shape = CssStadiumShape(maxRadius: FlowPillView.deckRadius)
+        let shape = CssStadiumShape(maxRadius: 16)
         HStack(spacing: 10) {
             Image(systemName: announcement.symbol)
                 .font(.system(size: 13.5, weight: .semibold))
@@ -1019,87 +1723,71 @@ private struct FlowAnnouncementView: View {
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundColor(primaryInk)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 290, alignment: .leading)
+                .frame(maxWidth: 280, alignment: .leading)
             if let action = announcement.action {
                 Button(action: act) {
                     Text(action)
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(isLight ? .white : Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255))
-                        .padding(.horizontal, 11)
+                        .foregroundColor(isLight ? .white : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255))
+                        .padding(.horizontal, 12)
                         .frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .circular).fill(isLight ? Color(red: 9 / 255, green: 10 / 255, blue: 13 / 255) : .white))
+                        .background(Capsule().fill(isLight ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255) : .white))
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
             }
             Button(action: dismiss) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundColor(secondaryInk)
                     .frame(width: 20, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .circular).fill(isLight ? Color.black.opacity(0.06) : Color.white.opacity(0.10)))
             }
             .buttonStyle(.plain)
         }
-        .padding(.leading, 12)
+        .padding(.leading, 14)
         .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .background(
             ZStack {
-                HeyApexGlassBackdrop(isLight: isLight, cornerRadius: FlowPillView.deckRadius)
-                shape.fill(isLight ? Color.white.opacity(0.95) : Color(red: 11 / 255, green: 13 / 255, blue: 18 / 255).opacity(0.93))
+                HeyApexGlassBackdrop(isLight: isLight, cornerRadius: 16)
+                shape.fill(isLight ? Color.white.opacity(0.92) : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(0.84))
             }
-            .clipShape(shape)
+            .clipShape(CssStadiumShape(maxRadius: 16))
             .compositingGroup()
-            .shadow(color: .black.opacity(isLight ? 0.16 : 0.42), radius: 12, y: 4)
+            .shadow(color: .black.opacity(isLight ? 0.14 : 0.42), radius: 14, y: 4)
         )
         .overlay(shape.strokeBorder(hairline, lineWidth: 1))
-        .fixedSize()
     }
 }
 
-// MARK: - Panel Controller & Smart Spatial Vision Deck Yield
+// MARK: - Window Controller & Active Slot Handoff
 
 @MainActor
 final class FlowPillController {
+    static let horizontalSize = NSSize(width: 560, height: 150)
+    static let verticalSize   = NSSize(width: 340, height: 390)
+
     static func size(for edge: FlowPillEdge) -> NSSize {
-        edge == .bottom ? NSSize(width: 640, height: 180) : NSSize(width: 480, height: 380)
+        edge == .bottom ? horizontalSize : verticalSize
     }
 
-    private var size: NSSize { Self.size(for: model.edge) }
-
     let model = FlowPillModel()
-    private let smoother = FlowLevelSmoother()
     private let bands: FlowAudioBands
+    private let smoother = FlowLevelSmoother()
     private var panel: NSPanel?
+    private var mouseMonitors: [Any] = []
+    private var screenObserver: NSObjectProtocol?
+    private var polarityCancellable: AnyCancellable?
+    private var countsCancellable: AnyCancellable?
     private var restTask: Task<Void, Never>?
     private var announceTask: Task<Void, Never>?
     private var unhoverTask: Task<Void, Never>?
-    private var screenObserver: NSObjectProtocol?
-    private var terminateObserver: NSObjectProtocol?
-    private var hostObservers: [NSObjectProtocol] = []
-    private var polarityCancellable: AnyCancellable?
-    private var countsCancellable: AnyCancellable?
-    private var mouseMonitors: [Any] = []
-
     private var dictationOn = false
+
+    private var size: NSSize { Self.size(for: model.edge) }
 
     init(bands: FlowAudioBands) {
         self.bands = bands
-        model.stopNote = { NoteTaker.shared.stop() }
-        model.dismissAnnouncement = { [weak self] in self?.dismissAnnouncement() }
-        hostObservers = HeyApexHost.observeLifecycle { [weak self] in
-            self?.updateVisibility()
-        }
-        terminateObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                HeyApexHudSync.writeActiveMarker(visible: false, edge: .bottom, key: .option, polarity: .light)
-            }
-        }
         polarityCancellable = HeyApexHudSync.shared.$polarity
             .dropFirst()
             .sink { [weak self] _ in
@@ -1116,13 +1804,11 @@ final class FlowPillController {
             }
     }
 
-    /// Whether HeyApex Eye owns the idle bottom-dock slot (keeps `flow-pill.active` alive).
     var shouldOwnSlot: Bool {
         guard !HeyApexHost.managesBottomPill else { return false }
         return dictationOn || model.noteStartedAt != nil || model.announcement != nil
     }
 
-    /// Hides the visual Monolith whenever Electron's active Spatial Vision Deck (`⌃⌥`) or Meeting/Ghost card is open.
     var shouldShowPanel: Bool {
         guard shouldOwnSlot else { return false }
         if model.phase != .idle { return true }
@@ -1261,16 +1947,16 @@ final class FlowPillController {
         let length: CGFloat
         let thickness: CGFloat
         if model.phase == .listening || model.phase == .locked || model.phase == .thinking {
-            length = 540
-            thickness = 54
+            length = 440
+            thickness = 46
         } else if model.noteStartedAt != nil {
             length = 190
-            thickness = 50
+            thickness = 46
         } else if model.hovered {
-            length = 560
-            thickness = 54
+            length = 310
+            thickness = 46
         } else {
-            length = 112
+            length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 132 : 66
             thickness = 38
         }
 
@@ -1278,7 +1964,7 @@ final class FlowPillController {
         case .bottom:
             var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
             if model.announcement != nil {
-                rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 42, width: 480, height: 110))
+                rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
             }
             return rects
         case .left, .right:

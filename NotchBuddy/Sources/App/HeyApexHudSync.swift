@@ -14,8 +14,8 @@ enum HeyApexPillPolarity: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .light: return "Editorial Stone"
-        case .dark:  return "Obsidian Dark"
+        case .light: return "Light glass"
+        case .dark:  return "Dark glass"
         case .auto:  return "Match app"
         }
     }
@@ -55,6 +55,10 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var orcaHeadline: String? = nil
     var desktopPerms = HeyApexAppPermSnapshot()
     var electronSceneActive: Bool = false
+    var restStyle: String = "mark"
+    var pillFill: String = "solid"
+    var pillStyle: String = "pace"
+    var markName: String? = nil
 }
 
 /// Live macOS TCC inspector + stale-grant repair for HeyApex Eye (`ai.heyapex.eye`),
@@ -211,7 +215,7 @@ final class HeyApexHudSync: ObservableObject {
         if let saved = HeyApexPillPolarity.normalize(UserDefaults.standard.string(forKey: HeyApexHudSync.polarityDefaultsKey)) {
             return saved
         }
-        return .light
+        return .dark
     }() {
         didSet {
             UserDefaults.standard.set(polarity.rawValue, forKey: Self.polarityDefaultsKey)
@@ -333,6 +337,17 @@ final class HeyApexHudSync: ObservableObject {
                 }
             }
         }
+
+        var nextCounts = counts
+        if let ps = json["pillStyle"] as? String, !ps.isEmpty {
+            nextCounts.pillStyle = ps
+        }
+        if let pf = json["pillEffect"] as? String, !pf.isEmpty {
+            nextCounts.pillFill = pf
+        }
+        if nextCounts != counts {
+            counts = nextCounts
+        }
     }
 
     func reloadPillBridge() {
@@ -360,6 +375,18 @@ final class HeyApexHudSync: ObservableObject {
         nextCounts.orcaHeadline = (json["orcaHeadline"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let sceneActive = json["electronSceneActive"] as? Bool {
             nextCounts.electronSceneActive = sceneActive
+        }
+        if let rs = json["restStyle"] as? String, !rs.isEmpty {
+            nextCounts.restStyle = rs
+        }
+        if let pf = json["pillFill"] as? String, !pf.isEmpty {
+            nextCounts.pillFill = pf
+        }
+        if let ps = json["theme"] as? String, !ps.isEmpty {
+            nextCounts.pillStyle = ps
+        }
+        if let mn = json["markName"] as? String, !mn.isEmpty {
+            nextCounts.markName = mn
         }
         if let perms = json["permissions"] as? [String: Any] {
             nextCounts.desktopPerms = HeyApexAppPermSnapshot(
