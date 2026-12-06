@@ -86,44 +86,114 @@ struct FlowAnnouncement: Equatable, Identifiable {
     var action: String?
 }
 
-enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
-    case vesper
-    case comet
+enum HeyApexMarkCategory: String, CaseIterable, Identifiable {
+    case all
+    case rails
     case eyes
-    case apex
-    case pulse
-    case orbit
-    case ember
-    case wave
-    case radar
-    case rings
-    case reticle
-    case aperture
+    case marks
 
     var id: String { rawValue }
 
+    var pillTitle: String {
+        switch self {
+        case .all:   return "All"
+        case .rails: return "Rails"
+        case .eyes:  return "Eyes"
+        case .marks: return "Marks"
+        }
+    }
+}
+
+enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
+    case vesper = "vesper"
+    case nova = "nova"
+    case velocityRail = "velocity-rail"
+    case dualTorque = "dual-torque"
+    case swoop = "swoop"
+
+    case apexEye = "apex-eye"
+    case eyes = "eyes"
+    case walle = "walle"
+    case eve = "eve"
+    case cozmo = "cozmo"
+    case minimal = "minimal"
+    case reticle = "reticle"
+    case aperture = "aperture"
+    case presence = "presence"
+
+    case apex = "apex"
+    case pulse = "pulse"
+    case wave = "wave"
+    case quiet = "quiet"
+    case ember = "ember"
+    case comet = "comet"
+    case orbit = "orbit"
+    case radar = "radar"
+    case rings = "rings"
+    case cluster = "cluster"
+    case icons = "icons"
+
+    var id: String { rawValue }
+
+    var category: HeyApexMarkCategory {
+        switch self {
+        case .vesper, .nova, .velocityRail, .dualTorque, .swoop:
+            return .rails
+        case .apexEye, .eyes, .walle, .eve, .cozmo, .minimal, .reticle, .aperture, .presence:
+            return .eyes
+        case .apex, .pulse, .wave, .quiet, .ember, .comet, .orbit, .radar, .rings, .cluster, .icons:
+            return .marks
+        }
+    }
+
     var label: String {
         switch self {
-        case .vesper:   return "Vesper"
-        case .comet:    return "Comet"
-        case .eyes:     return "Eyes"
-        case .apex:     return "Apex"
-        case .pulse:    return "Pulse"
-        case .orbit:    return "Orbit"
-        case .ember:    return "Ember"
-        case .wave:     return "Wave"
-        case .radar:    return "Radar"
-        case .rings:    return "Rings"
-        case .reticle:  return "Optics · Reticle"
-        case .aperture: return "Optics · Aperture"
+        case .vesper:       return "HeyApex · Vesper"
+        case .nova:         return "HeyApex · Nova"
+        case .velocityRail: return "HeyApex · Velocity Rail"
+        case .dualTorque:   return "HeyApex · Dual Torque"
+        case .swoop:        return "HeyApex · Swoop"
+        case .apexEye:      return "Optics · Apex Eye"
+        case .eyes:         return "Optics · Eyes"
+        case .walle:        return "Optics · Walle"
+        case .eve:          return "Optics · Eve"
+        case .cozmo:        return "Optics · Cozmo"
+        case .minimal:      return "Optics · Minimal"
+        case .reticle:      return "Optics · Reticle"
+        case .aperture:     return "Optics · Aperture"
+        case .presence:     return "Optics · Presence"
+        case .apex:         return "Apex"
+        case .pulse:        return "Pulse"
+        case .wave:         return "Wave"
+        case .quiet:        return "Quiet"
+        case .ember:        return "Ember"
+        case .comet:        return "Comet"
+        case .orbit:        return "Orbit"
+        case .radar:        return "Radar"
+        case .rings:        return "Rings"
+        case .cluster:      return "Cluster"
+        case .icons:        return "Rail · Icons"
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .reticle:  return "Reticle"
-        case .aperture: return "Aperture"
-        default:        return label
+        case .vesper:       return "Vesper"
+        case .nova:         return "Nova"
+        case .velocityRail: return "Velocity"
+        case .dualTorque:   return "Torque"
+        case .swoop:        return "Swoop"
+        case .apexEye:      return "Apex Eye"
+        case .eyes:         return "Eyes"
+        case .walle:        return "Walle"
+        case .eve:          return "Eve"
+        case .cozmo:        return "Cozmo"
+        case .minimal:      return "Minimal"
+        case .reticle:      return "Reticle"
+        case .aperture:     return "Aperture"
+        case .presence:     return "Presence"
+        case .icons:        return "Icons"
+        default:            return label
         }
     }
 
@@ -131,10 +201,11 @@ enum HeyApexPillMarkKind: String, CaseIterable, Identifiable {
         guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
         if let direct = HeyApexPillMarkKind(rawValue: v) { return direct }
         switch v {
-        case "swoop", "presence": return .vesper
-        case "cluster", "icons", "quiet": return .orbit
-        case "walle", "eve", "cozmo": return .eyes
-        case "minimal": return .reticle
+        case "launch-arc": return .swoop
+        case "velocity", "rail": return .velocityRail
+        case "torque": return .dualTorque
+        case "eye", "heyapex-eye": return .apexEye
+        case "constellation": return .cluster
         default: return nil
         }
     }
@@ -328,7 +399,7 @@ extension HeyApexGlassBackdrop {
     }
 }
 
-// MARK: - 12 Live 60fps Signature Marks (Vesper Fluid Torus + Full Mark Ring)
+// MARK: - 25 Live Signature Marks (HeyApex Rails + Full Optics/Eyes Suite + Core Marks)
 
 struct HeyApexVesperMarkView: View {
     var kind: HeyApexPillMarkKind = .vesper
@@ -336,48 +407,129 @@ struct HeyApexVesperMarkView: View {
     var size: CGFloat = 20
     var approvalTone: Bool = false
     var isLight: Bool = false
+    var fps: Double = 60.0
+
+    private struct SphereDot {
+        let x: Double
+        let y: Double
+        let z: Double
+    }
+
+    private static let novaDots: [SphereDot] = {
+        var pts: [SphereDot] = []
+        let count = 132
+        pts.reserveCapacity(count)
+        let golden = Double.pi * (3.0 - sqrt(5.0))
+        for i in 0..<count {
+            let y = 1.0 - (Double(i) / Double(count - 1)) * 2.0
+            let r = sqrt(max(0.0, 1.0 - y * y))
+            let theta = golden * Double(i)
+            pts.append(SphereDot(x: cos(theta) * r, y: y, z: sin(theta) * r))
+        }
+        return pts
+    }()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !animated)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / max(15.0, fps), paused: !animated)) { timeline in
             Canvas(opaque: false, rendersAsynchronously: false) { context, canvasSize in
                 let t = animated ? timeline.date.timeIntervalSinceReferenceDate : 2.4
-                let fg = isLight
-                    ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
-                    : Color.white
-                let fgSoft = isLight
-                    ? Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
-                    : Color.white.opacity(0.76)
-                switch kind {
-                case .vesper:
-                    Self.drawVesperFluidTorus(context: &context, size: canvasSize, t: t, approval: approvalTone, isLight: isLight)
-                case .comet:
-                    Self.drawComet(context: &context, size: canvasSize, t: t, fg: fg)
-                case .eyes:
-                    Self.drawEyes(context: &context, size: canvasSize, t: t, fg: fg)
-                case .apex:
-                    Self.drawApex(context: &context, size: canvasSize, t: t, fg: fg)
-                case .orbit:
-                    Self.drawOrbit(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
-                case .pulse:
-                    Self.drawPulse(context: &context, size: canvasSize, t: t, fg: fg)
-                case .rings:
-                    Self.drawRings(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
-                case .ember:
-                    Self.drawEmber(context: &context, size: canvasSize, t: t)
-                case .wave:
-                    Self.drawWave(context: &context, size: canvasSize, t: t, fg: fg)
-                case .radar:
-                    Self.drawRadar(context: &context, size: canvasSize, t: t, fg: fg)
-                case .reticle:
-                    Self.drawReticle(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
-                case .aperture:
-                    Self.drawAperture(context: &context, size: canvasSize, t: t, fg: fg, fgSoft: fgSoft)
+                let fg: Color
+                let fgSoft: Color
+                let coreHighlight: Color
+                if approvalTone {
+                    fg = Color(red: 255 / 255, green: 190 / 255, blue: 52 / 255)
+                    fgSoft = Color(red: 255 / 255, green: 158 / 255, blue: 44 / 255).opacity(0.72)
+                    coreHighlight = Color.white
+                } else if isLight {
+                    fg = Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
+                    fgSoft = Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255).opacity(0.74)
+                    coreHighlight = Color.white
+                } else {
+                    fg = Color.white
+                    fgSoft = Color.white.opacity(0.72)
+                    coreHighlight = Color.white
                 }
+                Self.dispatchDraw(
+                    kind: kind,
+                    context: &context,
+                    size: canvasSize,
+                    t: t,
+                    approval: approvalTone,
+                    isLight: isLight,
+                    fg: fg,
+                    fgSoft: fgSoft,
+                    coreHighlight: coreHighlight
+                )
             }
         }
         .frame(width: size, height: size)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private static func dispatchDraw(
+        kind: HeyApexPillMarkKind,
+        context: inout GraphicsContext,
+        size: CGSize,
+        t: Double,
+        approval: Bool,
+        isLight: Bool,
+        fg: Color,
+        fgSoft: Color,
+        coreHighlight: Color
+    ) {
+        switch kind {
+        case .vesper:
+            drawVesperFluidTorus(context: &context, size: size, t: t, approval: approval, isLight: isLight)
+        case .nova:
+            drawNovaSphere(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .velocityRail:
+            drawVelocityRail(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .dualTorque:
+            drawDualTorque(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .swoop:
+            drawSwoop(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft, highlight: coreHighlight)
+        case .apexEye:
+            drawApexEye(context: &context, size: size, t: t, fg: fg, isLight: isLight)
+        case .eyes:
+            drawEyes(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .walle:
+            drawWalle(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft, highlight: coreHighlight)
+        case .eve:
+            drawEve(context: &context, size: size, t: t, fg: fg, highlight: coreHighlight, isLight: isLight)
+        case .cozmo:
+            drawCozmo(context: &context, size: size, t: t, fg: fg)
+        case .minimal:
+            drawMinimal(context: &context, size: size, t: t, fg: fg)
+        case .reticle:
+            drawReticle(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .aperture:
+            drawAperture(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .presence:
+            drawPresence(context: &context, size: size, t: t, fg: fg, highlight: coreHighlight, isLight: isLight)
+        case .apex:
+            drawApex(context: &context, size: size, t: t, fg: fg)
+        case .pulse:
+            drawPulse(context: &context, size: size, t: t, fg: fg)
+        case .wave:
+            drawWave(context: &context, size: size, t: t, fg: fg)
+        case .quiet:
+            drawQuiet(context: &context, size: size, t: t, fg: fg)
+        case .ember:
+            drawEmber(context: &context, size: size, t: t, fg: fg, isLight: isLight)
+        case .comet:
+            drawComet(context: &context, size: size, t: t, fg: fg)
+        case .orbit:
+            drawOrbit(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .radar:
+            drawRadar(context: &context, size: size, t: t, fg: fg)
+        case .rings:
+            drawRings(context: &context, size: size, t: t, fg: fg, fgSoft: fgSoft)
+        case .cluster:
+            drawCluster(context: &context, size: size, t: t, fg: fg)
+        case .icons:
+            drawIcons(context: &context, size: size, t: t, fg: fg)
+        }
     }
 
     static func drawVesperFluidTorus(context: inout GraphicsContext, size: CGSize, t: Double, approval: Bool = false, isLight: Bool = false) {
@@ -435,6 +587,514 @@ struct HeyApexVesperMarkView: View {
         }
     }
 
+    private static func drawNovaSphere(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let cx = size.width * 0.5
+        let cy = size.height * 0.5
+        let maxR = Double(min(size.width, size.height)) * 0.44
+        guard maxR > 1 else { return }
+
+        let yaw = t * 0.65
+        let pitch = sin(t * 0.42) * 0.34
+        let cyaw = cos(yaw), syaw = sin(yaw)
+        let cpitch = cos(pitch), spitch = sin(pitch)
+
+        var backPath = Path()
+        var midPath = Path()
+        var frontPath = Path()
+
+        for p in novaDots {
+            let ripple = 1.0 + 0.08 * sin(p.x * 3.1 + p.y * 2.7 - t * 2.1)
+            let sx = p.x * ripple
+            let sy = p.y * ripple
+            let sz = p.z * ripple
+
+            let rx = sx * cyaw + sz * syaw
+            let rz0 = -sx * syaw + sz * cyaw
+            let ry = sy * cpitch - rz0 * spitch
+            let rz = sy * spitch + rz0 * cpitch
+
+            let radial = hypot(rx, ry)
+            if radial < 0.28 { continue }
+
+            let px = Double(cx) + rx * maxR
+            let py = Double(cy) - ry * maxR
+            let depth = (rz + 1.0) * 0.5
+            let dotR = max(0.55, maxR * (0.055 + depth * 0.055))
+            let rect = CGRect(x: px - dotR, y: py - dotR, width: dotR * 2, height: dotR * 2)
+            if depth < 0.36 {
+                backPath.addEllipse(in: rect)
+            } else if depth < 0.72 {
+                midPath.addEllipse(in: rect)
+            } else {
+                frontPath.addEllipse(in: rect)
+            }
+        }
+
+        var cBack = context
+        cBack.opacity = 0.24
+        cBack.fill(backPath, with: .color(fgSoft))
+
+        var cMid = context
+        cMid.opacity = 0.56
+        cMid.fill(midPath, with: .color(fg))
+
+        var cFront = context
+        cFront.opacity = 0.96
+        cFront.fill(frontPath, with: .color(fg))
+    }
+
+    private static func drawVelocityRail(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let s = size.width / 32.0
+        let left = 3.2 * s
+        let span = 25.6 * s
+        for row in 0..<5 {
+            let isCenter = (row == 2)
+            let v = CGFloat(row - 2) / 2.0
+            let baseY = 16.0 * s + v * 8.2 * s
+            let arch = -v * 1.4 * s
+
+            var track = Path()
+            for step in 0...16 {
+                let u = CGFloat(step) / 16.0
+                let y = baseY + sin(u * .pi) * arch
+                let pt = CGPoint(x: left + u * span, y: y)
+                if step == 0 { track.move(to: pt) } else { track.addLine(to: pt) }
+            }
+            var cTrack = context
+            cTrack.opacity = isCenter ? 0.28 : 0.14
+            cTrack.stroke(track, with: .color(fg), style: StrokeStyle(lineWidth: (isCenter ? 1.5 : 1.0) * s, lineCap: .round))
+
+            let rate = 0.52 + Double(row % 3) * 0.14 + (isCenter ? 0.18 : 0.0)
+            let head = (t * rate + Double(row) * 0.23).truncatingRemainder(dividingBy: 1.28)
+            let len = 0.30
+            let tail = head - len
+
+            var packet = Path()
+            var headPt: CGPoint? = nil
+            var count = 0
+            for step in 0...12 {
+                let u = tail + (Double(step) / 12.0) * len
+                if u < 0.0 || u > 1.0 { continue }
+                let cu = CGFloat(u)
+                let pt = CGPoint(x: left + cu * span, y: baseY + sin(cu * .pi) * arch)
+                if count == 0 { packet.move(to: pt) } else { packet.addLine(to: pt) }
+                headPt = pt
+                count += 1
+            }
+            if count > 1, let last = headPt {
+                var cPkt = context
+                cPkt.opacity = isCenter ? 0.98 : 0.72
+                cPkt.stroke(packet, with: .color(isCenter ? fg : fgSoft), style: StrokeStyle(lineWidth: (isCenter ? 2.1 : 1.45) * s, lineCap: .round))
+                let hr = (isCenter ? 2.1 : 1.45) * s
+                context.fill(Path(ellipseIn: CGRect(x: last.x - hr, y: last.y - hr, width: hr * 2, height: hr * 2)), with: .color(fg))
+            }
+        }
+    }
+
+    private static func drawDualTorque(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let s = size.width / 32.0
+        let left = 3.0 * s
+        let span = 26.0 * s
+        let cy = 16.0 * s
+        let amp = 6.8 * s
+        let spin = t * 2.4
+
+        var axis = Path()
+        axis.move(to: CGPoint(x: left, y: cy))
+        axis.addLine(to: CGPoint(x: left + span, y: cy))
+        var cAxis = context
+        cAxis.opacity = 0.14
+        cAxis.stroke(axis, with: .color(fg), style: StrokeStyle(lineWidth: 1.0 * s))
+
+        var strandA = Path()
+        var strandB = Path()
+        var rungs = Path()
+        let steps = 32
+        for i in 0...steps {
+            let u = Double(i) / Double(steps)
+            let env = pow(sin(u * .pi), 0.78)
+            let theta = u * .pi * 2.8 - spin
+            let x = left + CGFloat(u) * span
+            let yOff = CGFloat(sin(theta) * env) * amp
+            let ptA = CGPoint(x: x, y: cy + yOff)
+            let ptB = CGPoint(x: x, y: cy - yOff)
+            if i == 0 {
+                strandA.move(to: ptA)
+                strandB.move(to: ptB)
+            } else {
+                strandA.addLine(to: ptA)
+                strandB.addLine(to: ptB)
+            }
+            if i > 0 && i < steps && i % 5 == 0 {
+                rungs.move(to: ptA)
+                rungs.addLine(to: ptB)
+            }
+        }
+
+        var cRungs = context
+        cRungs.opacity = 0.20
+        cRungs.stroke(rungs, with: .color(fg), style: StrokeStyle(lineWidth: 1.0 * s, lineCap: .round))
+
+        var cB = context
+        cB.opacity = 0.56
+        cB.stroke(strandB, with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.7 * s, lineCap: .round, lineJoin: .round))
+
+        context.stroke(strandA, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round, lineJoin: .round))
+
+        for k in [8, 16, 24] {
+            let u = Double(k) / Double(steps)
+            let env = pow(sin(u * .pi), 0.78)
+            let theta = u * .pi * 2.8 - spin
+            let x = left + CGFloat(u) * span
+            let y = cy + CGFloat(sin(theta) * env) * amp
+            let front = (cos(theta) + 1.0) * 0.5
+            let r = (1.3 + CGFloat(front) * 1.1) * s
+            var cNode = context
+            cNode.opacity = 0.45 + front * 0.55
+            cNode.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(fg))
+        }
+    }
+
+    private static func swoopPoint(_ u: CGFloat, s: CGFloat) -> CGPoint {
+        if u <= 0.65 {
+            let t = u / 0.65
+            let inv = 1.0 - t
+            let p0 = CGPoint(x: 4 * s, y: 26 * s)
+            let p1 = CGPoint(x: 12 * s, y: 25 * s)
+            let p2 = CGPoint(x: 17 * s, y: 19 * s)
+            let p3 = CGPoint(x: 21 * s, y: 13 * s)
+            let x = inv * inv * inv * p0.x + 3 * inv * inv * t * p1.x + 3 * inv * t * t * p2.x + t * t * t * p3.x
+            let y = inv * inv * inv * p0.y + 3 * inv * inv * t * p1.y + 3 * inv * t * t * p2.y + t * t * t * p3.y
+            return CGPoint(x: x, y: y)
+        } else {
+            let t = (u - 0.65) / 0.35
+            let inv = 1.0 - t
+            let p0 = CGPoint(x: 21 * s, y: 13 * s)
+            let p1 = CGPoint(x: 23 * s, y: 10 * s)
+            let p2 = CGPoint(x: 25 * s, y: 8 * s)
+            let p3 = CGPoint(x: 27 * s, y: 7 * s)
+            let x = inv * inv * inv * p0.x + 3 * inv * inv * t * p1.x + 3 * inv * t * t * p2.x + t * t * t * p3.x
+            let y = inv * inv * inv * p0.y + 3 * inv * inv * t * p1.y + 3 * inv * t * t * p2.y + t * t * t * p3.y
+            return CGPoint(x: x, y: y)
+        }
+    }
+
+    private static func drawSwoop(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color, highlight: Color) {
+        let s = size.width / 32.0
+        var fullArc = Path()
+        for step in 0...28 {
+            let pt = swoopPoint(CGFloat(step) / 28.0, s: s)
+            if step == 0 { fullArc.move(to: pt) } else { fullArc.addLine(to: pt) }
+        }
+        var cHair = context
+        cHair.opacity = 0.22
+        cHair.stroke(fullArc, with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
+
+        let phase = (t.truncatingRemainder(dividingBy: 4.4)) / 4.4
+        let traceEnd: CGFloat = phase < 0.38 ? CGFloat(phase / 0.38) : 1.0
+        let traceAlpha: Double = phase > 0.84 ? max(0.25, 1.0 - (phase - 0.84) / 0.16 * 0.75) : 1.0
+
+        var activeArc = Path()
+        let segs = max(2, Int(traceEnd * 28.0))
+        for step in 0...segs {
+            let u = min(traceEnd, CGFloat(step) / 28.0)
+            let pt = swoopPoint(u, s: s)
+            if step == 0 { activeArc.move(to: pt) } else { activeArc.addLine(to: pt) }
+        }
+        var cArc = context
+        cArc.opacity = traceAlpha
+        cArc.stroke(activeArc, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+
+        let nodeCenter = CGPoint(x: 22.5 * s, y: 11.0 * s)
+        if phase > 0.30 && phase < 0.78 {
+            let hp = (phase - 0.30) / 0.48
+            let haloR = (2.0 + CGFloat(hp) * 4.6) * s
+            var cHalo = context
+            cHalo.opacity = (1.0 - hp) * 0.34
+            cHalo.fill(Path(ellipseIn: CGRect(x: nodeCenter.x - haloR, y: nodeCenter.y - haloR, width: haloR * 2, height: haloR * 2)), with: .color(fg))
+        }
+
+        if phase > 0.32 {
+            let nodeScale: CGFloat = phase < 0.44 ? min(1.18, CGFloat((phase - 0.32) / 0.10) * 1.18) : 1.0
+            let nr = 2.65 * s * nodeScale
+            context.fill(Path(ellipseIn: CGRect(x: nodeCenter.x - nr, y: nodeCenter.y - nr, width: nr * 2, height: nr * 2)), with: .color(fg))
+            let sr = 1.0 * s
+            context.fill(Path(ellipseIn: CGRect(x: nodeCenter.x - sr, y: nodeCenter.y - sr, width: sr * 2, height: sr * 2)), with: .color(highlight))
+        }
+
+        if phase > 0.50 {
+            let sp = (phase - 0.50) / 0.50
+            let satR = (2.4 + CGFloat(sin(sp * .pi)) * 0.85) * s
+            let satC = CGPoint(x: 27.5 * s, y: 6.5 * s)
+            var cSat = context
+            cSat.opacity = 0.55 + 0.45 * sin(sp * .pi)
+            cSat.stroke(Path(ellipseIn: CGRect(x: satC.x - satR, y: satC.y - satR, width: satR * 2, height: satR * 2)), with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.6 * s))
+        }
+    }
+
+    private static func saccadeOffset(_ t: Double, s: CGFloat) -> CGPoint {
+        let p = (t.truncatingRemainder(dividingBy: 6.2)) / 6.2
+        if p < 0.22 { return .zero }
+        if p < 0.44 { return CGPoint(x: 2.1 * s, y: -0.55 * s) }
+        if p < 0.62 { return CGPoint(x: -1.75 * s, y: 0.45 * s) }
+        return .zero
+    }
+
+    private static func blinkScale(_ t: Double, period: Double) -> CGFloat {
+        let p = (t.truncatingRemainder(dividingBy: period)) / period
+        return (p > 0.945 && p < 0.985) ? 0.08 : 1.0
+    }
+
+    private static func drawApexEye(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, isLight: Bool) {
+        let s = size.width / 32.0
+        let cx = 16.0 * s
+        let cy = 16.0 * s
+        let openAmt = blinkScale(t, period: 5.1)
+
+        let housing = CGRect(x: 3.2 * s, y: 5.2 * s, width: 25.6 * s, height: 21.6 * s)
+        var cHouse = context
+        cHouse.opacity = 0.28
+        cHouse.stroke(Path(roundedRect: housing, cornerRadius: 7.2 * s, style: .continuous), with: .color(fg), style: StrokeStyle(lineWidth: 1.45 * s))
+
+        let aw = 18.8 * s
+        let ah = max(0.8 * s, 6.2 * s * openAmt)
+        var almond = Path()
+        almond.move(to: CGPoint(x: cx - aw * 0.5, y: cy))
+        almond.addCurve(
+            to: CGPoint(x: cx + aw * 0.5, y: cy),
+            control1: CGPoint(x: cx - aw * 0.25, y: cy - ah * 1.32),
+            control2: CGPoint(x: cx + aw * 0.25, y: cy - ah * 1.32)
+        )
+        almond.addCurve(
+            to: CGPoint(x: cx - aw * 0.5, y: cy),
+            control1: CGPoint(x: cx + aw * 0.25, y: cy + ah * 1.32),
+            control2: CGPoint(x: cx - aw * 0.25, y: cy + ah * 1.32)
+        )
+        almond.closeSubpath()
+        context.stroke(almond, with: .color(fg), style: StrokeStyle(lineWidth: 1.75 * s, lineJoin: .round))
+
+        if openAmt > 0.25 {
+            var clipped = context
+            clipped.clip(to: almond)
+            let gaze = saccadeOffset(t, s: s)
+            let ic = CGPoint(x: cx + gaze.x * 1.15, y: cy + gaze.y)
+            let irisR = (4.2 + CGFloat(sin(t * 1.4)) * 0.35) * s
+            var cIris = clipped
+            cIris.opacity = 0.38
+            cIris.fill(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fg))
+            clipped.stroke(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.35 * s))
+
+            let pr = 1.85 * s
+            let pupilColor = isLight ? Color.white : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255)
+            clipped.fill(Path(ellipseIn: CGRect(x: ic.x - pr, y: ic.y - pr, width: pr * 2, height: pr * 2)), with: .color(pupilColor))
+
+            let gr = 0.95 * s
+            let gc = CGPoint(x: ic.x - 1.35 * s, y: ic.y - 1.35 * s)
+            clipped.fill(Path(ellipseIn: CGRect(x: gc.x - gr, y: gc.y - gr, width: gr * 2, height: gr * 2)), with: .color(fg))
+        }
+    }
+
+    private static func drawEyes(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let s = size.width / 32.0
+        let dilate = 1.0 + 0.14 * CGFloat(sin(t * 1.02))
+        let specs: [(cx: CGFloat, period: Double, delay: Double)] = [
+            (10.0, 4.3, 0.0),
+            (22.0, 7.1, -0.15)
+        ]
+        for eye in specs {
+            let sy = blinkScale(t, period: eye.period)
+            let cx = eye.cx * s
+            let cy = 16.0 * s
+            let outerW = 11.0 * s
+            let outerH = max(1.1 * s, 11.0 * s * sy)
+            let outerRect = CGRect(x: cx - outerW * 0.5, y: cy - outerH * 0.5, width: outerW, height: outerH)
+            context.stroke(Path(ellipseIn: outerRect), with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s))
+
+            if sy > 0.25 {
+                var inner = context
+                inner.clip(to: Path(ellipseIn: outerRect))
+                let shift = saccadeOffset(t + eye.delay, s: s)
+                let pc = CGPoint(x: cx + shift.x, y: cy + shift.y)
+                let irisR = 3.2 * s * dilate
+                var cIris = inner
+                cIris.opacity = 0.42
+                cIris.stroke(Path(ellipseIn: CGRect(x: pc.x - irisR, y: pc.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.5 * s))
+                let pr = 1.85 * s
+                inner.fill(Path(ellipseIn: CGRect(x: pc.x - pr, y: pc.y - pr, width: pr * 2, height: pr * 2)), with: .color(fg))
+            }
+        }
+    }
+
+    private static func drawWalle(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color, highlight: Color) {
+        let s = size.width / 32.0
+        let dilate = 1.0 + 0.13 * CGFloat(sin(t * 1.02))
+        let specs: [(x: CGFloat, cx: CGFloat, period: Double, delay: Double)] = [
+            (2.5, 8.5, 4.3, 0.0),
+            (17.5, 23.5, 7.1, -0.15)
+        ]
+        for eye in specs {
+            let sy = blinkScale(t, period: eye.period)
+            let h = max(1.6 * s, 13.0 * s * sy)
+            let cy = 15.5 * s
+            let housing = CGRect(x: eye.x * s, y: cy - h * 0.5, width: 12.0 * s, height: h)
+            var cHouse = context
+            cHouse.opacity = 0.34
+            cHouse.stroke(Path(roundedRect: housing, cornerRadius: min(6.0 * s, h * 0.5), style: .continuous), with: .color(fg), style: StrokeStyle(lineWidth: 1.75 * s))
+
+            if sy > 0.25 {
+                let shift = saccadeOffset(t + eye.delay, s: s)
+                let ic = CGPoint(x: eye.cx * s + shift.x * 0.65, y: cy + shift.y * 0.65)
+                let irisR = 3.4 * s * dilate
+                context.stroke(Path(ellipseIn: CGRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2)), with: .color(fgSoft), style: StrokeStyle(lineWidth: 1.65 * s))
+                let pr = 1.55 * s
+                context.fill(Path(ellipseIn: CGRect(x: ic.x - pr, y: ic.y - pr, width: pr * 2, height: pr * 2)), with: .color(fg))
+                let gr = 0.8 * s
+                let gc = CGPoint(x: ic.x - 1.3 * s, y: ic.y - 1.3 * s)
+                var cGlint = context
+                cGlint.opacity = 0.90
+                cGlint.fill(Path(ellipseIn: CGRect(x: gc.x - gr, y: gc.y - gr, width: gr * 2, height: gr * 2)), with: .color(highlight))
+            }
+        }
+    }
+
+    private static func drawEve(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, highlight: Color, isLight: Bool) {
+        let s = size.width / 32.0
+        let breathe = 0.84 + 0.16 * sin(t * 1.9)
+        let specs: [(x: CGFloat, period: Double)] = [
+            (2.5, 4.3),
+            (17.5, 7.1)
+        ]
+        for visor in specs {
+            let sy = blinkScale(t, period: visor.period)
+            let h = max(1.1 * s, 6.2 * s * sy)
+            let cy = 15.5 * s
+            let outer = CGRect(x: visor.x * s, y: cy - h * 0.5, width: 12.0 * s, height: h)
+            var cOuter = context
+            cOuter.opacity = breathe
+            cOuter.fill(Path(roundedRect: outer, cornerRadius: h * 0.5, style: .continuous), with: .color(fg))
+
+            if sy > 0.35 {
+                let slitH = 1.8 * s
+                let slit = CGRect(x: (visor.x + 2.0) * s, y: cy - slitH * 0.5, width: 8.0 * s, height: slitH)
+                let slitColor = isLight ? Color.white : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.65)
+                context.fill(Path(roundedRect: slit, cornerRadius: slitH * 0.5, style: .continuous), with: .color(slitColor))
+            }
+        }
+    }
+
+    private static func drawCozmo(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
+        let s = size.width / 32.0
+        let bars: [(x: CGFloat, baseH: CGFloat, delay: Double)] = [
+            (3.0, 6.2, 0.0),
+            (7.0, 12.0, 0.22),
+            (11.0, 6.2, 0.44),
+            (18.4, 6.2, 0.11),
+            (22.4, 12.0, 0.33),
+            (26.4, 6.2, 0.55)
+        ]
+        let blink = blinkScale(t, period: 5.4)
+        for bar in bars {
+            let wave = 0.82 + 0.18 * CGFloat(0.5 + 0.5 * sin((t + bar.delay) * 3.3))
+            let h = max(1.5 * s, bar.baseH * s * wave * blink)
+            let w = 2.6 * s
+            let rect = CGRect(x: bar.x * s, y: 16.0 * s - h * 0.5, width: w, height: h)
+            context.fill(Path(roundedRect: rect, cornerRadius: 1.0 * s, style: .continuous), with: .color(fg))
+        }
+    }
+
+    private static func drawMinimal(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
+        let s = size.width / 32.0
+        let centers: [(cx: CGFloat, delay: Double)] = [(9.0, 0.0), (23.0, -0.4)]
+        for item in centers {
+            let p = ((t + item.delay).truncatingRemainder(dividingBy: 5.5)) / 5.5
+            let sy: CGFloat = (p > 0.94 && p < 0.98) ? 0.14 : 1.0
+            let r = 5.5 * s
+            let cx = item.cx * s
+            let baseY = 18.8 * s
+            var brow = Path()
+            for step in 0...16 {
+                let ang = Double.pi + (Double(step) / 16.0) * Double.pi
+                let px = cx + CGFloat(cos(ang)) * r
+                let py = baseY + CGFloat(sin(ang)) * r * sy
+                if step == 0 { brow.move(to: CGPoint(x: px, y: py)) } else { brow.addLine(to: CGPoint(x: px, y: py)) }
+            }
+            context.stroke(brow, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+        }
+    }
+
+    private static func drawReticle(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+
+        var cross = Path()
+        cross.move(to: CGPoint(x: 3 * s, y: 16 * s))
+        cross.addLine(to: CGPoint(x: 29 * s, y: 16 * s))
+        cross.move(to: CGPoint(x: 16 * s, y: 3 * s))
+        cross.addLine(to: CGPoint(x: 16 * s, y: 29 * s))
+        var cCross = context
+        cCross.opacity = 0.24
+        cCross.stroke(cross, with: .color(fg), style: StrokeStyle(lineWidth: 1.5 * s, lineCap: .round))
+
+        let r = 10.8 * s
+        var cDial = context
+        cDial.translateBy(x: c.x, y: c.y)
+        cDial.rotate(by: .radians(t * 0.56))
+        cDial.stroke(
+            Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)),
+            with: .color(fg),
+            style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round, dash: [4.2 * s, 3.1 * s])
+        )
+
+        let dotR = (2.4 + CGFloat(sin(t * 2.6)) * 0.38) * s
+        context.fill(Path(ellipseIn: CGRect(x: c.x - dotR, y: c.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(fgSoft))
+    }
+
+    private static func drawAperture(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+        let outerR = 11.0 * s
+
+        var cOuter = context
+        cOuter.opacity = 0.24
+        cOuter.stroke(Path(ellipseIn: CGRect(x: c.x - outerR, y: c.y - outerR, width: outerR * 2, height: outerR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s))
+
+        let holeScale = 0.82 + 0.22 * CGFloat(0.5 + 0.5 * sin(t * 1.25))
+        let innerR = 3.6 * s * holeScale
+        for i in 0..<6 {
+            let base = Double(i) * (Double.pi / 3.0) - t * 0.45
+            let p1 = CGPoint(x: c.x + CGFloat(cos(base)) * innerR, y: c.y + CGFloat(sin(base)) * innerR)
+            let p2 = CGPoint(x: c.x + CGFloat(cos(base + 0.72)) * outerR, y: c.y + CGFloat(sin(base + 0.72)) * outerR)
+            var blade = Path()
+            blade.move(to: p1)
+            blade.addLine(to: p2)
+            context.stroke(blade, with: .color(i % 2 == 0 ? fg : fgSoft), style: StrokeStyle(lineWidth: 1.75 * s, lineCap: .round))
+        }
+
+        let coreR = 2.6 * s * holeScale
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
+    }
+
+    private static func drawPresence(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, highlight: Color, isLight: Bool) {
+        let s = size.width / 32.0
+        let c = CGPoint(x: 16 * s, y: 16 * s)
+
+        let auraScale = 0.88 + 0.26 * CGFloat(0.5 + 0.5 * sin(t * 1.65))
+        let auraR = 10.2 * s * auraScale
+        var cAura = context
+        cAura.opacity = 0.16 + 0.22 * (0.5 + 0.5 * sin(t * 1.65))
+        cAura.fill(Path(ellipseIn: CGRect(x: c.x - auraR, y: c.y - auraR, width: auraR * 2, height: auraR * 2)), with: .color(fg))
+
+        let midScale = 0.92 + 0.16 * CGFloat(0.5 + 0.5 * cos(t * 1.65))
+        let midR = 5.5 * s * midScale
+        var cMid = context
+        cMid.opacity = 0.78
+        cMid.fill(Path(ellipseIn: CGRect(x: c.x - midR, y: c.y - midR, width: midR * 2, height: midR * 2)), with: .color(fg))
+
+        let pipR = 2.1 * s
+        let pipColor = isLight ? Color.white : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255)
+        context.fill(Path(ellipseIn: CGRect(x: c.x - pipR, y: c.y - pipR, width: pipR * 2, height: pipR * 2)), with: .color(pipColor))
+    }
+
     private static func drawComet(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let center = CGPoint(x: 16 * s, y: 16 * s)
@@ -442,145 +1102,375 @@ struct HeyApexVesperMarkView: View {
         var track = Path()
         track.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
         var cTrack = context
-        cTrack.opacity = 0.24
-        cTrack.stroke(track, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s))
+        cTrack.opacity = 0.22
+        cTrack.stroke(track, with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s))
 
-        let baseAng = (t.truncatingRemainder(dividingBy: 3.2) / 3.2) * Double.pi * 2.0 - Double.pi * 0.5
+        let u = (t.truncatingRemainder(dividingBy: 4.2)) / 4.2
+        let eased = u + 0.11 * sin(u * .pi * 2.0)
+        let baseAng = eased * .pi * 2.0 - .pi * 0.5
         for i in (0...4).reversed() {
-            let ang = baseAng - Double(i) * 0.24
-            let dotR = (2.4 - CGFloat(i) * 0.24) * s
+            let ang = baseAng - Double(i) * 0.22
+            let dotR = (2.4 - CGFloat(i) * 0.22) * s
             let pt = CGPoint(x: center.x + CGFloat(cos(ang)) * r, y: center.y + CGFloat(sin(ang)) * r)
             var sub = context
-            sub.opacity = i == 0 ? 1.0 : max(0.14, 0.72 - Double(i) * 0.15)
+            sub.opacity = i == 0 ? 1.0 : max(0.12, 0.68 - Double(i) * 0.14)
             sub.fill(Path(ellipseIn: CGRect(x: pt.x - dotR, y: pt.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(fg))
-        }
-    }
-
-    private static func drawEyes(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
-        let s = size.width / 32.0
-        let blinkCycle = t.truncatingRemainder(dividingBy: 4.2)
-        let scaleY: CGFloat = (blinkCycle > 3.95) ? 0.16 : 1.0
-        let driftX = CGFloat(sin(t * 0.9)) * 1.4 * s
-        for xBase in [11.2, 20.8] {
-            let w = 4.2 * s
-            let h = max(1.4 * s, 9.2 * s * scaleY)
-            let rect = CGRect(x: CGFloat(xBase) * s - w * 0.5 + driftX, y: 16 * s - h * 0.5, width: w, height: h)
-            context.fill(Path(roundedRect: rect, cornerRadius: w * 0.5), with: .color(fg))
         }
     }
 
     private static func drawApex(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
-        var tri = Path()
-        tri.move(to: CGPoint(x: 16 * s, y: 5.5 * s))
-        tri.addLine(to: CGPoint(x: 26 * s, y: 24.5 * s))
-        tri.addLine(to: CGPoint(x: 6 * s, y: 24.5 * s))
-        tri.closeSubpath()
-        var sub = context
-        sub.opacity = 0.78 + 0.22 * sin(t * 2.2)
-        sub.stroke(tri, with: .color(fg), style: StrokeStyle(lineWidth: 2.3 * s, lineJoin: .round))
+        var frame = Path()
+        frame.move(to: CGPoint(x: 6 * s, y: 26 * s))
+        frame.addLine(to: CGPoint(x: 16 * s, y: 6 * s))
+        frame.addLine(to: CGPoint(x: 26 * s, y: 26 * s))
+        var bar = Path()
+        bar.move(to: CGPoint(x: 10.6 * s, y: 20.8 * s))
+        bar.addLine(to: CGPoint(x: 21.4 * s, y: 20.8 * s))
+
+        var cHair = context
+        cHair.opacity = 0.22
+        cHair.stroke(frame, with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round, lineJoin: .round))
+        cHair.stroke(bar, with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
+
+        let p = (t.truncatingRemainder(dividingBy: 4.2)) / 4.2
+        let liftY: CGFloat = p > 0.78 ? -CGFloat((p - 0.78) / 0.22) * 2.4 * s : 0
+        let alpha: Double = p > 0.80 ? max(0.15, 1.0 - (p - 0.80) / 0.20) : 1.0
+        let trimEnd = min(1.0, CGFloat(p / 0.42))
+
+        var cTrace = context
+        cTrace.translateBy(x: 0, y: liftY)
+        cTrace.opacity = alpha
+        cTrace.stroke(
+            frame.trimmedPath(from: 0, to: trimEnd),
+            with: .color(fg),
+            style: StrokeStyle(lineWidth: 2.1 * s, lineCap: .round, lineJoin: .round)
+        )
+        if p > 0.18 {
+            let barEnd = min(1.0, CGFloat((p - 0.18) / 0.30))
+            cTrace.stroke(
+                bar.trimmedPath(from: 0, to: barEnd),
+                with: .color(fg),
+                style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round)
+            )
+        }
     }
 
     private static func drawOrbit(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
-        let coreR = 3.2 * s
+
+        let rx1 = 12.5 * s, ry1 = 4.6 * s
+        var e1 = context
+        e1.translateBy(x: c.x, y: c.y)
+        e1.rotate(by: .radians(0.45))
+        var e1Ring = e1
+        e1Ring.opacity = 0.26
+        e1Ring.stroke(Path(ellipseIn: CGRect(x: -rx1, y: -ry1, width: rx1 * 2, height: ry1 * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.5 * s))
+        let a1 = t * 1.45
+        let p1 = CGPoint(x: CGFloat(cos(a1)) * rx1, y: CGFloat(sin(a1)) * ry1)
+        let r1 = (1.75 + 0.55 * CGFloat(0.5 + 0.5 * sin(a1))) * s
+        e1.fill(Path(ellipseIn: CGRect(x: p1.x - r1, y: p1.y - r1, width: r1 * 2, height: r1 * 2)), with: .color(fg))
+
+        let rx2 = 4.6 * s, ry2 = 12.5 * s
+        var e2 = context
+        e2.translateBy(x: c.x, y: c.y)
+        e2.rotate(by: .radians(0.45))
+        var e2Ring = e2
+        e2Ring.opacity = 0.24
+        e2Ring.stroke(Path(ellipseIn: CGRect(x: -rx2, y: -ry2, width: rx2 * 2, height: ry2 * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.5 * s))
+        let a2 = -t * 2.1
+        let p2 = CGPoint(x: CGFloat(cos(a2)) * rx2, y: CGFloat(sin(a2)) * ry2)
+        let r2 = (1.65 + 0.5 * CGFloat(0.5 + 0.5 * cos(a2))) * s
+        e2.fill(Path(ellipseIn: CGRect(x: p2.x - r2, y: p2.y - r2, width: r2 * 2, height: r2 * 2)), with: .color(fgSoft))
+
+        let coreR = (2.3 + 0.45 * CGFloat(0.5 + 0.5 * sin(t * 2.0))) * s
         context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
-        let r = 10.8 * s
-        var ring = context
-        ring.opacity = 0.28
-        ring.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s))
-        let ang = t * 1.9
-        let sat = CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r)
-        let satR = 2.3 * s
-        context.fill(Path(ellipseIn: CGRect(x: sat.x - satR, y: sat.y - satR, width: satR * 2, height: satR * 2)), with: .color(fgSoft))
     }
 
     private static func drawPulse(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
-        let phase = (t * 0.85).truncatingRemainder(dividingBy: 1.0)
-        let waveR = (4.0 + CGFloat(phase) * 10.0) * s
-        var ring = context
-        ring.opacity = (1.0 - phase) * 0.78
-        ring.stroke(Path(ellipseIn: CGRect(x: c.x - waveR, y: c.y - waveR, width: waveR * 2, height: waveR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.8 * s))
-        let coreR = 4.2 * s
-        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
+
+        var ecg = Path()
+        ecg.move(to: CGPoint(x: 3 * s, y: 16 * s))
+        ecg.addLine(to: CGPoint(x: 9.5 * s, y: 16 * s))
+        ecg.addLine(to: CGPoint(x: 12.5 * s, y: 8.5 * s))
+        ecg.addLine(to: CGPoint(x: 16.5 * s, y: 23.5 * s))
+        ecg.addLine(to: CGPoint(x: 19.5 * s, y: 16 * s))
+        ecg.addLine(to: CGPoint(x: 29 * s, y: 16 * s))
+
+        var cHair = context
+        cHair.opacity = 0.22
+        cHair.stroke(ecg, with: .color(fg), style: StrokeStyle(lineWidth: 1.75 * s, lineCap: .round, lineJoin: .round))
+
+        let p = (t.truncatingRemainder(dividingBy: 2.4)) / 2.4
+        let head = CGFloat(p) * 1.28
+        let tail = max(0, head - 0.28)
+        if tail < 1.0 {
+            context.stroke(
+                ecg.trimmedPath(from: tail, to: min(1.0, head)),
+                with: .color(fg),
+                style: StrokeStyle(lineWidth: 2.1 * s, lineCap: .round, lineJoin: .round)
+            )
+        }
+
+        if p > 0.34 && p < 0.78 {
+            let bp = (p - 0.34) / 0.44
+            let ringR = (8.5 + CGFloat(bp) * 4.5) * s
+            var cFlash = context
+            cFlash.opacity = (1.0 - bp) * 0.46
+            cFlash.stroke(Path(ellipseIn: CGRect(x: c.x - ringR, y: c.y - ringR, width: ringR * 2, height: ringR * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.5 * s))
+        }
     }
 
     private static func drawRings(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
         for idx in 0..<3 {
-            let r = (5.0 + CGFloat(idx) * 3.4) * s
+            let phase = ((t + Double(idx) * 0.78).truncatingRemainder(dividingBy: 2.34)) / 2.34
+            let r = (2.4 + CGFloat(phase) * 10.8) * s
             var sub = context
-            sub.opacity = 0.42 + 0.35 * sin(t * 2.0 + Double(idx) * 0.9)
-            sub.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(idx == 1 ? fgSoft : fg), style: StrokeStyle(lineWidth: 1.6 * s))
+            sub.opacity = (1.0 - phase) * 0.85
+            sub.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(idx == 1 ? fgSoft : fg), style: StrokeStyle(lineWidth: 1.65 * s))
         }
+        let fire = (t.truncatingRemainder(dividingBy: 2.34)) / 2.34
+        let coreScale: CGFloat = fire < 0.14 ? (1.0 + CGFloat(sin(fire / 0.14 * .pi)) * 0.45) : 1.0
+        let coreR = 2.2 * s * coreScale
+        context.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(fg))
     }
 
-    private static func drawEmber(context: inout GraphicsContext, size: CGSize, t: Double) {
+    private static func drawEmber(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, isLight: Bool) {
         let s = size.width / 32.0
-        let c = CGPoint(x: 16 * s, y: 16 * s)
-        let r = (8.8 + CGFloat(sin(t * 2.6)) * 1.4) * s
         let grad = GraphicsContext.Shading.linearGradient(
             Gradient(colors: [
-                Color(red: 1.0, green: 45 / 255, blue: 85 / 255),
-                Color(red: 1.0, green: 140 / 255, blue: 0),
-                Color(red: 1.0, green: 220 / 255, blue: 80 / 255)
+                Color(red: 1.0, green: 224 / 255, blue: 92 / 255),
+                Color(red: 1.0, green: 132 / 255, blue: 24 / 255),
+                Color(red: 1.0, green: 56 / 255, blue: 88 / 255)
             ]),
-            startPoint: CGPoint(x: c.x - r, y: c.y + r),
-            endPoint: CGPoint(x: c.x + r, y: c.y - r)
+            startPoint: CGPoint(x: 16 * s, y: 6 * s),
+            endPoint: CGPoint(x: 16 * s, y: 28 * s)
         )
-        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: grad, style: StrokeStyle(lineWidth: 2.6 * s))
+
+        let scales: [(w: CGFloat, h: CGFloat, alpha: Double, speed: Double)] = [
+            (7.5, 19.0, 0.96, 4.1),
+            (4.4, 12.2, 0.62, 5.4),
+            (2.2, 7.0, 0.82, 7.1)
+        ]
+        let baseY = 27.5 * s
+        for (idx, fl) in scales.enumerated() {
+            let sway = CGFloat(sin(t * fl.speed + Double(idx))) * 1.15 * s
+            let stretch = 1.0 + 0.12 * CGFloat(cos(t * (fl.speed * 0.85) + Double(idx)))
+            let hw = fl.w * s
+            let fh = fl.h * s * stretch
+            var tongue = Path()
+            tongue.move(to: CGPoint(x: 16 * s, y: baseY))
+            tongue.addCurve(
+                to: CGPoint(x: 16 * s + sway, y: baseY - fh),
+                control1: CGPoint(x: 16 * s - hw * 1.25, y: baseY - fh * 0.18),
+                control2: CGPoint(x: 16 * s - hw * 0.45 + sway * 0.5, y: baseY - fh * 0.76)
+            )
+            tongue.addCurve(
+                to: CGPoint(x: 16 * s, y: baseY),
+                control1: CGPoint(x: 16 * s + hw * 0.45 + sway * 0.5, y: baseY - fh * 0.76),
+                control2: CGPoint(x: 16 * s + hw * 1.25, y: baseY - fh * 0.18)
+            )
+            var sub = context
+            sub.opacity = fl.alpha
+            sub.stroke(tongue, with: grad, style: StrokeStyle(lineWidth: (idx == 0 ? 1.9 : 1.45) * s, lineCap: .round, lineJoin: .round))
+        }
+
+        let sp = (t.truncatingRemainder(dividingBy: 2.1)) / 2.1
+        let sparkX = 16 * s + CGFloat(sin(sp * .pi * 1.6)) * 2.4 * s
+        let sparkY = 18 * s - CGFloat(sp) * 12.5 * s
+        let sr = 1.15 * s
+        var cSpark = context
+        cSpark.opacity = sin(sp * .pi)
+        cSpark.fill(Path(ellipseIn: CGRect(x: sparkX - sr, y: sparkY - sr, width: sr * 2, height: sr * 2)), with: .color(fg))
     }
 
     private static func drawWave(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
-        let mid = size.height * 0.5
-        var p = Path()
-        for i in 0...24 {
-            let u = Double(i) / 24.0
-            let env = sin(u * Double.pi)
-            let y = mid + CGFloat(sin(u * Double.pi * 3.0 + t * 3.4) * env) * size.height * 0.30
-            let pt = CGPoint(x: size.width * (0.12 + 0.76 * CGFloat(u)), y: y)
-            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        let s = size.width / 32.0
+        let bars: [(x: CGFloat, period: Double, minS: CGFloat, maxS: CGFloat)] = [
+            (6, 1.13, 0.22, 0.86),
+            (11, 0.79, 0.40, 1.00),
+            (16, 1.47, 0.20, 0.68),
+            (21, 0.97, 0.48, 0.95),
+            (26, 1.29, 0.28, 0.76)
+        ]
+        for b in bars {
+            let osc = CGFloat(0.5 + 0.5 * sin((t / b.period) * .pi * 2.0))
+            let scale = b.minS + (b.maxS - b.minS) * osc
+            let halfH = 7.4 * s * scale
+            var line = Path()
+            line.move(to: CGPoint(x: b.x * s, y: 16 * s - halfH))
+            line.addLine(to: CGPoint(x: b.x * s, y: 16 * s + halfH))
+            context.stroke(line, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
         }
-        context.stroke(p, with: .color(fg), style: StrokeStyle(lineWidth: max(1.6, size.width * 0.085), lineCap: .round))
+    }
+
+    private static func drawQuiet(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
+        let s = size.width / 32.0
+        var wave = Path()
+        let steps = 40
+        for i in 0...steps {
+            let u = Double(i) / Double(steps)
+            let env = sin(u * .pi)
+            let y = 16.0 * s + CGFloat(sin(u * .pi * 4.0) * env) * 5.6 * s
+            let pt = CGPoint(x: (3.0 + u * 26.0) * s, y: y)
+            if i == 0 { wave.move(to: pt) } else { wave.addLine(to: pt) }
+        }
+        var cHair = context
+        cHair.opacity = 0.18
+        cHair.stroke(wave, with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s, lineCap: .round))
+
+        let p = (t.truncatingRemainder(dividingBy: 4.0)) / 4.0
+        let from: CGFloat
+        let to: CGFloat
+        if p < 0.45 {
+            from = 0
+            to = CGFloat(p / 0.45)
+        } else if p < 0.58 {
+            from = 0
+            to = 1.0
+        } else {
+            from = CGFloat((p - 0.58) / 0.42)
+            to = 1.0
+        }
+        context.stroke(wave.trimmedPath(from: from, to: to), with: .color(fg), style: StrokeStyle(lineWidth: 1.95 * s, lineCap: .round))
     }
 
     private static func drawRadar(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
         let s = size.width / 32.0
         let c = CGPoint(x: 16 * s, y: 16 * s)
-        let r = 11 * s
-        var outer = context
-        outer.opacity = 0.30
-        outer.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.6 * s))
-        let ang = t * 2.4
+        let rOuter = 11.8 * s
+        let rInner = 6.2 * s
+
+        var rings = context
+        rings.opacity = 0.24
+        rings.stroke(Path(ellipseIn: CGRect(x: c.x - rOuter, y: c.y - rOuter, width: rOuter * 2, height: rOuter * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.5 * s))
+        rings.stroke(Path(ellipseIn: CGRect(x: c.x - rInner, y: c.y - rInner, width: rInner * 2, height: rInner * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.3 * s))
+
+        let ang = (t.truncatingRemainder(dividingBy: 3.4) / 3.4) * .pi * 2.0 - .pi * 0.5
+        var wedge = Path()
+        wedge.move(to: c)
+        wedge.addArc(center: c, radius: rOuter, startAngle: .radians(ang - 0.68), endAngle: .radians(ang), clockwise: false)
+        wedge.closeSubpath()
+        var cWedge = context
+        cWedge.opacity = 0.18
+        cWedge.fill(wedge, with: .color(fg))
+
         var needle = Path()
         needle.move(to: c)
-        needle.addLine(to: CGPoint(x: c.x + CGFloat(cos(ang)) * r, y: c.y + CGFloat(sin(ang)) * r))
-        context.stroke(needle, with: .color(fg), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
-    }
+        needle.addLine(to: CGPoint(x: c.x + CGFloat(cos(ang)) * rOuter, y: c.y + CGFloat(sin(ang)) * rOuter))
+        context.stroke(needle, with: .color(fg), style: StrokeStyle(lineWidth: 1.85 * s, lineCap: .round))
 
-    private static func drawReticle(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
-        let s = size.width / 32.0
-        let c = CGPoint(x: 16 * s, y: 16 * s)
-        let r = 9.5 * s
-        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fg), style: StrokeStyle(lineWidth: 1.7 * s))
-        let dotR = (2.1 + CGFloat(sin(t * 2.5)) * 0.4) * s
-        context.fill(Path(ellipseIn: CGRect(x: c.x - dotR, y: c.y - dotR, width: dotR * 2, height: dotR * 2)), with: .color(fgSoft))
-    }
-
-    private static func drawAperture(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color, fgSoft: Color) {
-        let s = size.width / 32.0
-        let c = CGPoint(x: 16 * s, y: 16 * s)
-        let r = 10.5 * s
-        for i in 0..<6 {
-            let base = Double(i) * (Double.pi / 3.0) + t * 0.65
-            var arc = Path()
-            arc.addArc(center: c, radius: r, startAngle: .radians(base), endAngle: .radians(base + 0.72), clockwise: false)
-            context.stroke(arc, with: .color(i % 2 == 0 ? fg : fgSoft), style: StrokeStyle(lineWidth: 2.0 * s, lineCap: .round))
+        let blips: [(x: CGFloat, y: CGFloat, r: CGFloat, delay: Double)] = [
+            (22.2, 10.6, 1.75, 0.14),
+            (10.2, 20.8, 1.50, 0.58)
+        ]
+        for b in blips {
+            let p = ((t / 3.4 - b.delay).truncatingRemainder(dividingBy: 1.0) + 1.0).truncatingRemainder(dividingBy: 1.0)
+            if p < 0.42 {
+                var cb = context
+                cb.opacity = (1.0 - p / 0.42) * 0.95
+                let br = b.r * s
+                cb.fill(Path(ellipseIn: CGRect(x: b.x * s - br, y: b.y * s - br, width: br * 2, height: br * 2)), with: .color(fg))
+            }
         }
+    }
+
+    private static func drawCluster(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
+        let s = size.width / 32.0
+        let baseNodes: [(x: CGFloat, y: CGFloat, phase: Double)] = [
+            (7.0, 23.0, 0.0),
+            (14.0, 8.0, 1.6),
+            (25.0, 13.0, 3.2),
+            (18.0, 25.0, 4.8)
+        ]
+        let pts: [CGPoint] = baseNodes.map { n in
+            let dx = CGFloat(sin(t * 0.95 + n.phase)) * 1.35 * s
+            let dy = CGFloat(cos(t * 0.82 + n.phase)) * 1.25 * s
+            return CGPoint(x: n.x * s + dx, y: n.y * s + dy)
+        }
+
+        var poly = Path()
+        if let first = pts.first {
+            poly.move(to: first)
+            for pt in pts.dropFirst() { poly.addLine(to: pt) }
+            poly.closeSubpath()
+        }
+        var cLink = context
+        cLink.opacity = 0.34
+        cLink.stroke(
+            poly,
+            with: .color(fg),
+            style: StrokeStyle(lineWidth: 1.45 * s, lineCap: .round, lineJoin: .round, dash: [2.2 * s, 3.2 * s], dashPhase: -CGFloat(t * 6.0) * s)
+        )
+
+        for (i, pt) in pts.enumerated() {
+            let nr = 2.0 * s
+            var cn = context
+            cn.opacity = 0.58 + 0.42 * (0.5 + 0.5 * sin(t * 1.3 + Double(i) * 1.4))
+            cn.fill(Path(ellipseIn: CGRect(x: pt.x - nr, y: pt.y - nr, width: nr * 2, height: nr * 2)), with: .color(fg))
+        }
+    }
+
+    private static func drawIcons(context: inout GraphicsContext, size: CGSize, t: Double, fg: Color) {
+        let s = size.width / 32.0
+        let stroke = StrokeStyle(lineWidth: 1.55 * s, lineCap: .round, lineJoin: .round)
+
+        func lift(_ delay: Double) -> (dy: CGFloat, alpha: Double) {
+            let p = ((t + delay).truncatingRemainder(dividingBy: 3.2)) / 3.2
+            let wave = max(0.0, sin(p * .pi * 1.6))
+            return (-CGFloat(wave) * 1.35 * s, 0.55 + 0.45 * wave)
+        }
+
+        let l0 = lift(0.0)
+        var c0 = context
+        c0.translateBy(x: 0, y: l0.dy)
+        c0.opacity = l0.alpha
+        c0.stroke(Path(roundedRect: CGRect(x: 3.0 * s, y: 8.5 * s, width: 7.5 * s, height: 5.8 * s), cornerRadius: 1.5 * s), with: .color(fg), style: stroke)
+        var camLens = Path()
+        camLens.move(to: CGPoint(x: 10.5 * s, y: 10.6 * s))
+        camLens.addLine(to: CGPoint(x: 13.2 * s, y: 9.2 * s))
+        camLens.addLine(to: CGPoint(x: 13.2 * s, y: 13.6 * s))
+        camLens.addLine(to: CGPoint(x: 10.5 * s, y: 12.2 * s))
+        c0.stroke(camLens, with: .color(fg), style: stroke)
+
+        let l1 = lift(0.25)
+        var c1 = context
+        c1.translateBy(x: 0, y: l1.dy)
+        c1.opacity = l1.alpha
+        c1.stroke(Path(roundedRect: CGRect(x: 18.5 * s, y: 8.0 * s, width: 7.2 * s, height: 8.0 * s), cornerRadius: 1.5 * s), with: .color(fg), style: stroke)
+        var clipTop = Path()
+        clipTop.move(to: CGPoint(x: 20.6 * s, y: 8.0 * s))
+        clipTop.addLine(to: CGPoint(x: 23.6 * s, y: 8.0 * s))
+        c1.stroke(clipTop, with: .color(fg), style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round))
+
+        let l2 = lift(0.50)
+        var c2 = context
+        c2.translateBy(x: 0, y: l2.dy)
+        c2.opacity = l2.alpha
+        var star = Path()
+        let sc = CGPoint(x: 8.0 * s, y: 22.8 * s)
+        let rOut = 4.0 * s, rIn = 1.45 * s
+        for i in 0..<8 {
+            let ang = Double(i) * (.pi / 4.0) - .pi * 0.5
+            let rad = (i % 2 == 0) ? rOut : rIn
+            let pt = CGPoint(x: sc.x + CGFloat(cos(ang)) * rad, y: sc.y + CGFloat(sin(ang)) * rad)
+            if i == 0 { star.move(to: pt) } else { star.addLine(to: pt) }
+        }
+        star.closeSubpath()
+        c2.stroke(star, with: .color(fg), style: stroke)
+
+        let l3 = lift(0.75)
+        var c3 = context
+        c3.translateBy(x: 0, y: l3.dy)
+        c3.opacity = l3.alpha
+        let tc = CGPoint(x: 22.1 * s, y: 22.8 * s)
+        c3.stroke(Path(ellipseIn: CGRect(x: tc.x - 3.6 * s, y: tc.y - 3.6 * s, width: 7.2 * s, height: 7.2 * s)), with: .color(fg), style: stroke)
+        c3.fill(Path(ellipseIn: CGRect(x: tc.x - 1.3 * s, y: tc.y - 1.3 * s, width: 2.6 * s, height: 2.6 * s)), with: .color(fg))
     }
 }
 
@@ -1154,10 +2044,36 @@ struct FlowPillView: View {
                         }
                     }
                 }
-                Section("Animation Mark") {
-                    ForEach(HeyApexPillMarkKind.allCases) { mk in
+                Section("HeyApex & Rails") {
+                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .rails }) { mk in
                         Button {
-                            model.markKind = mk
+                            model.selectMark(mk)
+                        } label: {
+                            if activeMark == mk {
+                                Label(mk.label, systemImage: "checkmark")
+                            } else {
+                                Text(mk.label)
+                            }
+                        }
+                    }
+                }
+                Section("Eyes & Optics") {
+                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .eyes }) { mk in
+                        Button {
+                            model.selectMark(mk)
+                        } label: {
+                            if activeMark == mk {
+                                Label(mk.label, systemImage: "checkmark")
+                            } else {
+                                Text(mk.label)
+                            }
+                        }
+                    }
+                }
+                Section("Signals & Marks") {
+                    ForEach(HeyApexPillMarkKind.allCases.filter { $0.category == .marks }) { mk in
+                        Button {
+                            model.selectMark(mk)
                         } label: {
                             if activeMark == mk {
                                 Label(mk.label, systemImage: "checkmark")
@@ -1234,10 +2150,11 @@ struct FlowPillView: View {
                 }
                 HeyApexVesperMarkView(
                     kind: activeMark,
-                    animated: false,
+                    animated: true,
                     size: 18,
                     approvalTone: needsAttention,
-                    isLight: isLightGlass
+                    isLight: isLightGlass,
+                    fps: 30.0
                 )
             }
             .frame(
@@ -1811,52 +2728,89 @@ private struct HeyApexMarkPickerPopover: View {
     let onSelect: (HeyApexPillMarkKind) -> Void
     let onHoverChange: (Bool) -> Void
     @State private var hoveredKind: HeyApexPillMarkKind? = nil
+    @State private var activeCategory: HeyApexMarkCategory = .all
+
+    private static let gridWidth: CGFloat = 5 * 54 + 4 * 4
 
     private let columns = [
-        GridItem(.fixed(56), spacing: 5),
-        GridItem(.fixed(56), spacing: 5),
-        GridItem(.fixed(56), spacing: 5),
-        GridItem(.fixed(56), spacing: 5)
+        GridItem(.fixed(54), spacing: 4),
+        GridItem(.fixed(54), spacing: 4),
+        GridItem(.fixed(54), spacing: 4),
+        GridItem(.fixed(54), spacing: 4),
+        GridItem(.fixed(54), spacing: 4)
     ]
+
+    private var visibleItems: [HeyApexPillMarkKind] {
+        switch activeCategory {
+        case .all:
+            return HeyApexPillMarkKind.allCases
+        case .rails, .eyes, .marks:
+            return HeyApexPillMarkKind.allCases.filter { $0.category == activeCategory }
+        }
+    }
 
     var body: some View {
         let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(spacing: 6) {
-            HStack {
-                Text("Animations")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(secondaryInk)
-                Spacer(minLength: 8)
-                Text((hoveredKind ?? selected).label)
-                    .font(.system(size: 10.5, weight: .semibold))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                ForEach(HeyApexMarkCategory.allCases) { cat in
+                    let isCatOn = (activeCategory == cat)
+                    let pillShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    Button {
+                        activeCategory = cat
+                    } label: {
+                        Text(cat.pillTitle)
+                            .font(.system(size: 9.5, weight: isCatOn ? .semibold : .medium))
+                            .foregroundColor(isCatOn ? primaryInk : secondaryInk)
+                            .padding(.horizontal, 6.5)
+                            .frame(height: 19)
+                            .background(
+                                pillShape.fill(
+                                    isCatOn
+                                        ? (isLight ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
+                                        : Color.clear
+                                )
+                            )
+                            .overlay(
+                                pillShape.strokeBorder(isCatOn ? hairline : Color.clear, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 4)
+                Text((hoveredKind ?? selected).shortLabel)
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(primaryInk)
+                    .lineLimit(1)
             }
-            .frame(width: 239)
+            .frame(width: Self.gridWidth)
 
-            LazyVGrid(columns: columns, spacing: 5) {
-                ForEach(HeyApexPillMarkKind.allCases) { item in
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(visibleItems) { item in
                     let isSelected = item == selected
                     let isHovered = item == hoveredKind
-                    let cellShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    let cellShape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                     Button {
                         onSelect(item)
                     } label: {
-                        VStack(spacing: 3.5) {
+                        VStack(spacing: 2.5) {
                             HeyApexVesperMarkView(
                                 kind: item,
                                 animated: true,
                                 size: 18,
                                 approvalTone: false,
-                                isLight: isLight
+                                isLight: isLight,
+                                fps: 45.0
                             )
                             .frame(width: 20, height: 20)
 
                             Text(item.shortLabel)
-                                .font(.system(size: 9, weight: isSelected ? .semibold : .medium))
+                                .font(.system(size: 8.5, weight: isSelected ? .semibold : .medium))
                                 .foregroundColor(isSelected || isHovered ? primaryInk : secondaryInk)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
-                        .frame(width: 56, height: 42)
+                        .frame(width: 54, height: 39)
                         .background(
                             cellShape.fill(
                                 isSelected
@@ -1884,6 +2838,7 @@ private struct HeyApexMarkPickerPopover: View {
                     }
                 }
             }
+            .frame(width: Self.gridWidth, alignment: .leading)
         }
         .padding(8)
         .fixedSize()
@@ -1903,8 +2858,8 @@ private struct HeyApexMarkPickerPopover: View {
 
 @MainActor
 final class FlowPillController {
-    static let horizontalSize = NSSize(width: 560, height: 240)
-    static let verticalSize   = NSSize(width: 360, height: 420)
+    static let horizontalSize = NSSize(width: 560, height: 336)
+    static let verticalSize   = NSSize(width: 400, height: 460)
 
     static func size(for edge: FlowPillEdge) -> NSSize {
         edge == .bottom ? horizontalSize : verticalSize
@@ -2104,7 +3059,7 @@ final class FlowPillController {
         case .bottom:
             var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
             if model.markPickerOpen {
-                rects.append(NSRect(x: frame.midX - 142, y: frame.minY + 30, width: 284, height: 205))
+                rects.append(NSRect(x: frame.midX - 162, y: frame.minY + 28, width: 324, height: 278))
             }
             if model.announcement != nil {
                 rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
@@ -2115,8 +3070,8 @@ final class FlowPillController {
             let pillX = left ? frame.minX : frame.maxX - thickness
             var rects = [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
             if model.markPickerOpen {
-                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 276
-                rects.append(NSRect(x: pickerX, y: frame.midY - 102, width: 280, height: 204))
+                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 318
+                rects.append(NSRect(x: pickerX, y: frame.midY - 138, width: 322, height: 276))
             }
             return rects
         }

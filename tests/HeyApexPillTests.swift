@@ -71,7 +71,36 @@ struct HeyApexPillTests {
         check(pillSrc.contains("static let restingHeight: CGFloat = 26"), "FlowPill uses compact 26pt resting height")
         check(pillSrc.contains("static let railHeight: CGFloat = 32"), "FlowPill uses compact 32pt open-rail hover height with tight 5pt side padding")
         check(pillSrc.contains("static let symmetricWingWidth: CGFloat = 138"), "FlowPill uses equal 138pt left and right wings so center mark never shifts off-center on hover")
-        check(pillSrc.contains("HeyApexMarkPickerPopover"), "FlowPill shows live 12-animation hover picker popover over center mark")
+        check(pillSrc.contains("HeyApexMarkPickerPopover"), "FlowPill shows live 25-animation hover picker popover over center mark")
+        for expectedMark in [
+            "case vesper = \"vesper\"",
+            "case nova = \"nova\"",
+            "case velocityRail = \"velocity-rail\"",
+            "case dualTorque = \"dual-torque\"",
+            "case swoop = \"swoop\"",
+            "case apexEye = \"apex-eye\"",
+            "case eyes = \"eyes\"",
+            "case walle = \"walle\"",
+            "case eve = \"eve\"",
+            "case cozmo = \"cozmo\"",
+            "case minimal = \"minimal\"",
+            "case reticle = \"reticle\"",
+            "case aperture = \"aperture\"",
+            "case presence = \"presence\"",
+            "case apex = \"apex\"",
+            "case pulse = \"pulse\"",
+            "case wave = \"wave\"",
+            "case quiet = \"quiet\"",
+            "case ember = \"ember\"",
+            "case comet = \"comet\"",
+            "case orbit = \"orbit\"",
+            "case radar = \"radar\"",
+            "case rings = \"rings\"",
+            "case cluster = \"cluster\"",
+            "case icons = \"icons\""
+        ] {
+            check(pillSrc.contains(expectedMark), "FlowPill includes \(expectedMark)")
+        }
         check(pillSrc.contains("style: .continuous"), "FlowPill uses continuous squircle squared-rounded corners")
         check(pillSrc.contains("struct CssStadiumShape"), "FlowPill uses CssStadiumShape")
         check(pillSrc.contains("drawVesperFluidTorus"), "FlowPill renders Vesper fluid torus")
