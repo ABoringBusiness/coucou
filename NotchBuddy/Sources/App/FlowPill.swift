@@ -1995,7 +1995,12 @@ struct FlowPillView: View {
         hudSync.counts.pillStyle.lowercased()
     }
 
+    private var isLiquidGlass: Bool {
+        hudSync.isLiquidGlassActive
+    }
+
     private var isLightGlass: Bool {
+        if isLiquidGlass { return false }
         if activeSkin == "clean" || activeSkin == "white" { return true }
         if activeSkin == "midnight" || activeSkin == "black" || activeSkin == "ember" || activeSkin == "dusk" { return false }
         return hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
@@ -2058,6 +2063,8 @@ struct FlowPillView: View {
     private func stadiumFill(shape: CssStadiumShape) -> some View {
         if isHoverOnlyHousing || isGlassDiscMode {
             Color.clear
+        } else if isLiquidGlass {
+            LiquidGlassSurfaceFill(shape: shape, tintOpacity: open ? 0.28 : 0.22, elevated: false)
         } else if activeSkin == "ember" {
             shape.fill(
                 LinearGradient(
@@ -2095,27 +2102,59 @@ struct FlowPillView: View {
         }
     }
 
+    private var hasActiveBubble: Bool {
+        if model.announcement != nil { return true }
+        if model.markPickerOpen && look == .toolbar { return true }
+        if (model.tooltip ?? (vertical ? messageText : nil)) != nil { return true }
+        return false
+    }
+
+    @ViewBuilder private var bubbleWithNeck: some View {
+        if isLiquidGlass && hasActiveBubble {
+            switch model.edge {
+            case .bottom:
+                VStack(spacing: -2) {
+                    bubble
+                    LiquidGlassMetaballNeck(vertical: false, wide: model.markPickerOpen)
+                }
+            case .left:
+                HStack(spacing: -2) {
+                    LiquidGlassMetaballNeck(vertical: true, wide: model.markPickerOpen)
+                    bubble
+                }
+            case .right:
+                HStack(spacing: -2) {
+                    bubble
+                    LiquidGlassMetaballNeck(vertical: true, wide: model.markPickerOpen)
+                }
+            }
+        } else {
+            bubble
+        }
+    }
+
     var body: some View {
         let _ = themeObserver.revision
         let size = FlowPillController.size(for: model.edge)
+        let stackSpacing: CGFloat = (isLiquidGlass && hasActiveBubble) ? -2 : 6
         Group {
             switch model.edge {
             case .bottom:
-                VStack(spacing: 6) {
+                VStack(spacing: stackSpacing) {
                     Spacer(minLength: 0)
-                    bubble
+                    bubbleWithNeck
                     pillSurface
                 }
             case .left:
-                HStack(spacing: 6) {
+                HStack(spacing: stackSpacing) {
                     pillSurface
-                    bubble
+                    bubbleWithNeck
                     Spacer(minLength: 0)
                 }
             case .right:
-                HStack(spacing: 6) {
+                HStack(spacing: stackSpacing) {
                     Spacer(minLength: 0)
-                    bubble
+                    bubbleWithNeck
                     pillSurface
                 }
             }
@@ -2169,6 +2208,7 @@ struct FlowPillView: View {
                 selected: activeMark,
                 selectedTint: model.markTint,
                 isLight: isLightGlass,
+                isLiquidGlass: isLiquidGlass,
                 primaryInk: primaryInk,
                 secondaryInk: secondaryInk,
                 hairline: hairlineColor,
@@ -2199,15 +2239,28 @@ struct FlowPillView: View {
                 .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(
-                    tipShape
-                        .fill(
-                            isLightGlass
-                                ? Color.white.opacity(0.96)
-                                : Color(red: 14 / 255, green: 14 / 255, blue: 18 / 255).opacity(0.94)
-                        )
-                        .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.36), radius: 8, y: 3)
+                    Group {
+                        if isLiquidGlass {
+                            LiquidGlassSurfaceFill(shape: tipShape, tintOpacity: 0.30, elevated: true)
+                        } else {
+                            tipShape.fill(
+                                isLightGlass
+                                    ? Color.white.opacity(0.96)
+                                    : Color(red: 14 / 255, green: 14 / 255, blue: 18 / 255).opacity(0.94)
+                            )
+                        }
+                    }
+                    .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.36), radius: 8, y: 3)
                 )
-                .overlay(tipShape.strokeBorder(hairlineColor, lineWidth: 1))
+                .overlay(
+                    Group {
+                        if isLiquidGlass {
+                            LiquidGlassBezelOverlay(shape: tipShape, prominent: false)
+                        } else {
+                            tipShape.strokeBorder(hairlineColor, lineWidth: 1)
+                        }
+                    }
+                )
                 .fixedSize()
                 .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         }
@@ -2233,23 +2286,29 @@ struct FlowPillView: View {
                     )
             )
             .overlay(
-                ZStack {
-                    shape
-                        .inset(by: 0.5)
-                        .stroke(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: specularTopColor, location: 0.0),
-                                    .init(color: .clear, location: 0.45)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1.0
-                        )
-                    shape.strokeBorder(borderLine, lineWidth: 1.0)
+                Group {
+                    if isLiquidGlass && !isHoverOnlyHousing && !isGlassDiscMode {
+                        LiquidGlassBezelOverlay(shape: shape, prominent: open)
+                    } else {
+                        ZStack {
+                            shape
+                                .inset(by: 0.5)
+                                .stroke(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: specularTopColor, location: 0.0),
+                                            .init(color: .clear, location: 0.45)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 1.0
+                                )
+                            shape.strokeBorder(borderLine, lineWidth: 1.0)
+                        }
+                        .allowsHitTesting(false)
+                    }
                 }
-                .allowsHitTesting(false)
             )
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: look)
             .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 4)
@@ -2556,6 +2615,8 @@ struct FlowPillView: View {
                     tile
                         .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.74))
                         .overlay(tile.strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                } else if isLiquidGlass && (markHovered || model.markPickerOpen) {
+                    LiquidGlassLensTile(cornerRadius: 6, active: true)
                 } else if markHovered || model.markPickerOpen {
                     tile.fill(chipHoverFill)
                     tile.strokeBorder(hairlineColor, lineWidth: 1)
@@ -2607,6 +2668,8 @@ struct FlowPillView: View {
                     tile
                         .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(isHovered ? 0.78 : 0.60))
                         .overlay(tile.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                } else if isLiquidGlass && isHovered {
+                    LiquidGlassLensTile(cornerRadius: 6, active: true)
                 } else {
                     tile
                         .fill(isHovered ? chipHoverFill : Color.clear)
@@ -2966,6 +3029,7 @@ private struct HeyApexMarkPickerPopover: View {
     let selected: HeyApexPillMarkKind
     let selectedTint: HeyApexMarkTint
     let isLight: Bool
+    var isLiquidGlass: Bool = false
     let primaryInk: Color
     let secondaryInk: Color
     let hairline: Color
@@ -3034,107 +3098,135 @@ private struct HeyApexMarkPickerPopover: View {
         .help(tintOption.label)
     }
 
-    var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                ForEach(HeyApexMarkCategory.allCases) { cat in
-                    let isCatOn = (activeCategory == cat)
-                    let pillShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    Button {
-                        activeCategory = cat
-                    } label: {
-                        Text(cat.pillTitle)
-                            .font(.system(size: 9.5, weight: isCatOn ? .semibold : .medium))
-                            .foregroundColor(isCatOn ? primaryInk : secondaryInk)
-                            .padding(.horizontal, 6.5)
-                            .frame(height: 19)
-                            .background(
-                                pillShape.fill(
-                                    isCatOn
-                                        ? (isLight ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
-                                        : Color.clear
-                                )
-                            )
-                            .overlay(
-                                pillShape.strokeBorder(isCatOn ? hairline : Color.clear, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer(minLength: 4)
-                HStack(spacing: 3) {
-                    ForEach(HeyApexMarkTint.allCases) { tintOption in
-                        swatchDot(tintOption)
-                    }
-                }
-            }
-            .frame(width: Self.gridWidth)
-
-            LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(visibleItems) { item in
-                    let isSelected = item == selected
-                    let isHovered = item == hoveredKind
-                    let cellShape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                    Button {
-                        onSelect(item)
-                    } label: {
-                        VStack(spacing: 2.5) {
-                            HeyApexVesperMarkView(
-                                kind: item,
-                                tint: selectedTint,
-                                animated: true,
-                                size: 18,
-                                approvalTone: false,
-                                isLight: isLight,
-                                fps: 45.0
-                            )
-                            .frame(width: 20, height: 20)
-
-                            Text(item.shortLabel)
-                                .font(.system(size: 8.5, weight: isSelected ? .semibold : .medium))
-                                .foregroundColor(isSelected || isHovered ? primaryInk : secondaryInk)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                        }
-                        .frame(width: 54, height: 39)
+    @ViewBuilder
+    private var pickerHeader: some View {
+        HStack(spacing: 4) {
+            ForEach(HeyApexMarkCategory.allCases) { cat in
+                let isCatOn = (activeCategory == cat)
+                let pillShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                Button {
+                    activeCategory = cat
+                } label: {
+                    Text(cat.pillTitle)
+                        .font(.system(size: 9.5, weight: isCatOn ? .semibold : .medium))
+                        .foregroundColor(isCatOn ? primaryInk : secondaryInk)
+                        .padding(.horizontal, 6.5)
+                        .frame(height: 19)
                         .background(
-                            cellShape.fill(
-                                isSelected
+                            pillShape.fill(
+                                isCatOn
                                     ? (isLight ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
-                                    : (isHovered ? chipHoverFill : Color.clear)
+                                    : Color.clear
                             )
                         )
                         .overlay(
-                            cellShape.strokeBorder(
-                                isSelected
-                                    ? (isLight ? Color.black.opacity(0.28) : Color.white.opacity(0.36))
-                                    : (isHovered ? hairline : Color.clear),
-                                lineWidth: 1
-                            )
+                            pillShape.strokeBorder(isCatOn ? hairline : Color.clear, lineWidth: 1)
                         )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { inside in
-                        if inside {
-                            hoveredKind = item
-                        } else if hoveredKind == item {
-                            hoveredKind = nil
-                        }
-                    }
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 3) {
+                ForEach(HeyApexMarkTint.allCases) { tintOption in
+                    swatchDot(tintOption)
+                }
+            }
+        }
+        .frame(width: Self.gridWidth)
+    }
+
+    @ViewBuilder
+    private func pickerCell(_ item: HeyApexPillMarkKind) -> some View {
+        let isSelected = item == selected
+        let isHovered = item == hoveredKind
+        let cellShape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+        Button {
+            onSelect(item)
+        } label: {
+            VStack(spacing: 2.5) {
+                HeyApexVesperMarkView(
+                    kind: item,
+                    tint: selectedTint,
+                    animated: true,
+                    size: 18,
+                    approvalTone: false,
+                    isLight: isLight,
+                    fps: 45.0
+                )
+                .frame(width: 20, height: 20)
+
+                Text(item.shortLabel)
+                    .font(.system(size: 8.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundColor(isSelected || isHovered ? primaryInk : secondaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .frame(width: 54, height: 39)
+            .background(
+                cellShape.fill(
+                    isSelected
+                        ? (isLight ? Color.black.opacity(0.09) : Color.white.opacity(0.14))
+                        : (isHovered ? chipHoverFill : Color.clear)
+                )
+            )
+            .overlay(
+                cellShape.strokeBorder(
+                    isSelected
+                        ? (isLight ? Color.black.opacity(0.28) : Color.white.opacity(0.36))
+                        : (isHovered ? hairline : Color.clear),
+                    lineWidth: 1
+                )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                hoveredKind = item
+            } else if hoveredKind == item {
+                hoveredKind = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pickerCardBackdrop: some View {
+        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Group {
+            if isLiquidGlass {
+                LiquidGlassSurfaceFill(shape: cardShape, tintOpacity: 0.34, elevated: true)
+            } else {
+                cardShape
+                    .fill(isLight ? Color.white.opacity(0.97) : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.96))
+            }
+        }
+        .shadow(color: .black.opacity(isLight ? 0.16 : 0.52), radius: 16, y: 6)
+    }
+
+    @ViewBuilder
+    private var pickerCardBorder: some View {
+        let cardShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        if isLiquidGlass {
+            LiquidGlassBezelOverlay(shape: cardShape, prominent: true)
+        } else {
+            cardShape.strokeBorder(hairline, lineWidth: 1)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            pickerHeader
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(visibleItems) { item in
+                    pickerCell(item)
                 }
             }
             .frame(width: Self.gridWidth, alignment: .leading)
         }
         .padding(8)
         .fixedSize()
-        .background(
-            cardShape
-                .fill(isLight ? Color.white.opacity(0.97) : Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.96))
-                .shadow(color: .black.opacity(isLight ? 0.16 : 0.52), radius: 16, y: 6)
-        )
-        .overlay(cardShape.strokeBorder(hairline, lineWidth: 1))
+        .background(pickerCardBackdrop)
+        .overlay(pickerCardBorder)
         .onHover { inside in
             onHoverChange(inside)
         }

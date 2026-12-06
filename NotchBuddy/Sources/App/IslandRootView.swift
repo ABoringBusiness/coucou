@@ -24,6 +24,7 @@ struct IslandContainer: View {
     @ObservedObject var state: AppState
     @ObservedObject private var demoEngine = DemoEngine.shared
     @ObservedObject private var themeObserver = PaceThemeObserver.shared
+    @ObservedObject private var hudSync = HeyApexHudSync.shared
     @State private var islandWidth:  CGFloat = IslandConst.notchWidth
     @State private var islandHeight: CGFloat = IslandConst.notchHeight
     @State private var cornerRadius: CGFloat = IslandConst.roundedCorner
@@ -54,17 +55,38 @@ struct IslandContainer: View {
 
         let greetingActive = state.mode == .expanded && state.view == .greeting
         let _ = themeObserver.revision
+        let isLiquidGlass = hudSync.isLiquidGlassActive
         let useThemeSurface = state.mode == .expanded || (!state.hasNotch && Pace.isLight)
+        let islandShape = IslandShape(width: islandWidth, height: islandHeight,
+                                      cornerRadius: cornerRadius, topRadius: islandTopRadius)
 
         return ZStack(alignment: .topLeading) {
-            IslandShape(width: islandWidth, height: islandHeight,
-                        cornerRadius: cornerRadius, topRadius: islandTopRadius)
-                .fill(useThemeSurface ? Pace.surface : Pace.notchBlack)
-                .shadow(
-                    color: .black.opacity(state.mode == .expanded ? (Pace.isLight ? 0.14 : 0.42) : 0),
-                    radius: state.mode == .expanded ? 18 : 0,
-                    y: state.mode == .expanded ? 6 : 0
-                )
+            Group {
+                if isLiquidGlass && (state.mode == .expanded || !state.hasNotch) {
+                    ZStack {
+                        LiquidGlassBackdropView(material: .hudWindow, vibrantDark: true)
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color(red: 130 / 255, green: 205 / 255, blue: 255 / 255).opacity(0.11), location: 0.0),
+                                .init(color: Color(red: 10 / 255, green: 13 / 255, blue: 20 / 255).opacity(0.32), location: 0.5),
+                                .init(color: Color(red: 255 / 255, green: 150 / 255, blue: 192 / 255).opacity(0.08), location: 1.0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
+                    .frame(width: islandWidth, height: islandHeight)
+                    .clipShape(islandShape)
+                } else {
+                    islandShape
+                        .fill(useThemeSurface ? Pace.surface : Pace.notchBlack)
+                }
+            }
+            .shadow(
+                color: .black.opacity(state.mode == .expanded ? (isLiquidGlass ? 0.36 : (Pace.isLight ? 0.14 : 0.42)) : 0),
+                radius: state.mode == .expanded ? 18 : 0,
+                y: state.mode == .expanded ? 6 : 0
+            )
 
             // Content
             if state.mode == .expanded {
@@ -98,21 +120,53 @@ struct IslandContainer: View {
                         .transition(.opacity)
                 }
 
-                // Razor-sleek 0.65pt titanium specular rim around expanded island
-                IslandShape(width: islandWidth, height: islandHeight,
-                            cornerRadius: cornerRadius, topRadius: islandTopRadius)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Pace.isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.22),
-                                Pace.line
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.65
-                    )
+                // Razor-sleek titanium or Liquid Glass chromatic specular rim around expanded island
+                if isLiquidGlass {
+                    ZStack {
+                        islandShape
+                            .stroke(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 96 / 255, green: 195 / 255, blue: 255 / 255).opacity(0.42),
+                                        Color.clear,
+                                        Color(red: 255 / 255, green: 132 / 255, blue: 182 / 255).opacity(0.30)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 1.25
+                            )
+                        islandShape
+                            .stroke(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: Color.white.opacity(0.62), location: 0.0),
+                                        .init(color: Color.white.opacity(0.14), location: 0.35),
+                                        .init(color: Color.white.opacity(0.05), location: 0.68),
+                                        .init(color: Color.white.opacity(0.26), location: 1.0)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.85
+                            )
+                    }
                     .allowsHitTesting(false)
+                } else {
+                    islandShape
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    Pace.isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.22),
+                                    Pace.line
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.65
+                        )
+                        .allowsHitTesting(false)
+                }
             } else if !state.tasks.isEmpty || state.pendingApproval != nil {
                 // Optical 1.2pt shimmer lip along the bottom edge of the compact Notch when agents are active
                 Capsule()
@@ -170,7 +224,7 @@ struct IslandContainer: View {
             .animation(.easeInOut(duration: 0.25), value: state.mode == .compact)
         }
         .frame(width: islandWidth, height: islandHeight, alignment: .topLeading)
-        .preferredColorScheme(useThemeSurface && Pace.isLight ? .light : .dark)
+        .preferredColorScheme(useThemeSurface && Pace.isLight && !isLiquidGlass ? .light : .dark)
         .onChange(of: state.mode) { oldMode, newMode in
             let shrinking = modeOrder(newMode) < modeOrder(oldMode)
             let anim = shrinking ? closeEase : openSpring

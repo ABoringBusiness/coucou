@@ -8,23 +8,26 @@ import Foundation
 enum HeyApexPillPolarity: String, CaseIterable, Identifiable, Sendable {
     case dark
     case light
+    case liquidGlass = "liquid-glass"
     case auto
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .light: return "Light glass"
-        case .dark:  return "Dark glass"
-        case .auto:  return "Match app"
+        case .light:       return "Light glass"
+        case .dark:        return "Dark glass"
+        case .liquidGlass: return "Liquid glass"
+        case .auto:        return "Match app"
         }
     }
 
     func resolvesLight(paletteIsLight: Bool) -> Bool {
         switch self {
-        case .dark:  return false
-        case .light: return true
-        case .auto:  return paletteIsLight
+        case .dark:        return false
+        case .light:       return true
+        case .liquidGlass: return false
+        case .auto:        return paletteIsLight
         }
     }
 
@@ -33,6 +36,7 @@ enum HeyApexPillPolarity: String, CaseIterable, Identifiable, Sendable {
         switch v {
         case "dark": return .dark
         case "light": return .light
+        case "liquid-glass", "liquid_glass", "liquidglass", "liquid": return .liquidGlass
         case "auto": return .auto
         default: return nil
         }
@@ -226,6 +230,12 @@ final class HeyApexHudSync: ObservableObject {
 
     @Published private(set) var vocabulary: [String] = []
     @Published private(set) var counts = HeyApexRailCounts()
+
+    var isLiquidGlassActive: Bool {
+        if polarity == .liquidGlass { return true }
+        let style = counts.pillStyle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return style == "liquid-glass" || style == "liquid_glass" || style == "liquidglass"
+    }
 
     private var hudWatchFD: Int32 = -1
     private var hudWatchSource: (any DispatchSourceFileSystemObject)?

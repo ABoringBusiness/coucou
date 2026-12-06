@@ -133,6 +133,17 @@ struct HeyApexPillTests {
         let syncSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/HeyApexHudSync.swift"), encoding: .utf8)
         check(syncSrc.contains("case \"option\", \"alt\""), "HeyApexHudSync maps hud-settings.json voiceHold=option to .option")
         check(syncSrc.contains("HeyApexPermissionsDoctor"), "HeyApexPermissionsDoctor provides live dual-app TCC inspection and stale-grant reset")
+        check(syncSrc.contains("case liquidGlass = \"liquid-glass\""), "HeyApexPillPolarity includes Liquid glass theme option")
+        check(syncSrc.contains("var isLiquidGlassActive: Bool"), "HeyApexHudSync activates Liquid glass from Eye polarity or Desktop pillStyle")
+
+        let liquidSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/LiquidGlassSurface.swift"), encoding: .utf8)
+        check(liquidSrc.contains("struct LiquidGlassBackdropView"), "LiquidGlassSurface provides NSVisualEffectView behind-window backdrop")
+        check(liquidSrc.contains("struct LiquidGlassBezelOverlay"), "LiquidGlassSurface renders chromatic dispersion and echo specular rim")
+        check(liquidSrc.contains("struct LiquidGlassMetaballNeck"), "LiquidGlassSurface renders smooth-min metaball neck between pill and popover/tooltip")
+        check(pillSrc.contains("LiquidGlassSurfaceFill") && pillSrc.contains("LiquidGlassMetaballNeck"), "FlowPill wires LiquidGlassSurfaceFill and LiquidGlassMetaballNeck")
+
+        let islandSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/IslandRootView.swift"), encoding: .utf8)
+        check(islandSrc.contains("isLiquidGlassActive") && islandSrc.contains("LiquidGlassBackdropView"), "IslandRootView applies Liquid Glass backdrop and chromatic rim to Notch Island")
 
         print("✓ HeyApexPillTests passed")
     }

@@ -38,7 +38,7 @@ struct HubSettingsPage: View {
                     .fixedSize()
                 }
                 HubDivider()
-                HubRow(title: "Bottom pill glass", detail: "Smoked frosted glass polarity") {
+                HubRow(title: "Bottom pill glass", detail: "Dark glass, Light glass, Liquid glass, or Match app") {
                     Picker("", selection: $hudSync.polarity) {
                         ForEach(HeyApexPillPolarity.allCases) { pol in
                             Text(verbatim: pol.label).tag(pol)
