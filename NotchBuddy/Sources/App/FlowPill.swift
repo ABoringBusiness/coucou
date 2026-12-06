@@ -835,12 +835,12 @@ struct FlowPillView: View {
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
 
-    static let unifiedRadius: CGFloat = 22
+    static let unifiedRadius: CGFloat = 999
     static let restingWidth: CGFloat = 46
     static let restingHeight: CGFloat = 28
-    static let railHeight: CGFloat = 34
-    static let liveHeight: CGFloat = 34
-    static let railWingLength: CGFloat = 128
+    static let railHeight: CGFloat = 36
+    static let liveHeight: CGFloat = 36
+    static let railWingLength: CGFloat = 152
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -963,20 +963,11 @@ struct FlowPillView: View {
                 )
             }
         } else if activeSkin == "midnight" || activeSkin == "black" {
-            ZStack {
-                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255).opacity(0.88))
-            }
+            shape.fill(Color(red: 9 / 255, green: 9 / 255, blue: 11 / 255).opacity(0.95))
         } else if isLightGlass {
-            ZStack {
-                HeyApexGlassBackdrop(isLight: true, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.94 : 0.86))
-            }
+            shape.fill(Color.white.opacity(activeSkin == "clean" || activeSkin == "white" ? 0.97 : 0.94))
         } else {
-            ZStack {
-                HeyApexGlassBackdrop(isLight: false, cornerRadius: Self.unifiedRadius)
-                shape.fill(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255).opacity(open ? 0.84 : 0.78))
-            }
+            shape.fill(Color(red: 12 / 255, green: 12 / 255, blue: 15 / 255).opacity(open ? 0.94 : 0.90))
         }
     }
 
@@ -1040,24 +1031,20 @@ struct FlowPillView: View {
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         } else if let text = model.tooltip ?? (vertical ? messageText : nil) {
-            let tipShape = CssStadiumShape(maxRadius: 12)
+            let tipShape = CssStadiumShape(maxRadius: 999)
             Text(text)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(primaryInk)
                 .padding(.horizontal, 10)
                 .frame(height: 23)
                 .background(
-                    ZStack {
-                        HeyApexGlassBackdrop(isLight: isLightGlass, cornerRadius: 12)
-                        tipShape.fill(
+                    tipShape
+                        .fill(
                             isLightGlass
-                                ? Color.white.opacity(0.86)
-                                : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(0.78)
+                                ? Color.white.opacity(0.96)
+                                : Color(red: 14 / 255, green: 14 / 255, blue: 18 / 255).opacity(0.94)
                         )
-                    }
-                    .clipShape(tipShape)
-                    .compositingGroup()
-                    .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.36), radius: 8, y: 3)
+                        .shadow(color: .black.opacity(isLightGlass ? 0.12 : 0.36), radius: 8, y: 3)
                 )
                 .overlay(tipShape.strokeBorder(hairlineColor, lineWidth: 1))
                 .fixedSize()
@@ -1169,9 +1156,9 @@ struct FlowPillView: View {
     // MARK: - 1. Sleek Resting Capsule (Mark or 5-Icon Mode, Zero Clutter)
 
     @ViewBuilder private var restingCapsule: some View {
-        let approvalsCount = max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
-        let sessionsCount = max(hudSync.counts.sessions, AppState.shared.tasks.count)
-        let count = approvalsCount > 0 ? approvalsCount : max(hudSync.counts.restCount, sessionsCount)
+        let approvalsCount = HeyApexHost.isDesktopInstalled
+            ? hudSync.counts.approvals
+            : max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
         let needsAttention = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
         if hudSync.counts.restStyle == "icons" && !vertical {
@@ -1180,15 +1167,8 @@ struct FlowPillView: View {
                     ElectronRailIconView(glyph: g, color: secondaryInk.opacity(0.86), size: 13.5)
                 }
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 12)
             .frame(height: Self.restingHeight)
-            .overlay(alignment: .topTrailing) {
-                if count > 0 {
-                    pillBadge(count: count, warn: needsAttention)
-                        .padding(.top, 2)
-                        .padding(.trailing, 3)
-                }
-            }
             .contentShape(Rectangle())
             .onTapGesture {
                 triggerRailAction("launch:ask")
@@ -1197,7 +1177,7 @@ struct FlowPillView: View {
             ZStack {
                 if isGlassDiscMode {
                     Circle()
-                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.62))
+                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.72))
                         .frame(width: 28, height: 28)
                         .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
@@ -1213,13 +1193,6 @@ struct FlowPillView: View {
                 width: vertical ? Self.restingHeight : Self.restingWidth,
                 height: vertical ? Self.restingWidth : Self.restingHeight
             )
-            .overlay(alignment: .topTrailing) {
-                if count > 0 {
-                    pillBadge(count: count, warn: needsAttention)
-                        .padding(.top, 2)
-                        .padding(.trailing, 3)
-                }
-            }
             .contentShape(Rectangle())
             .onTapGesture {
                 triggerRailAction("launch:ask")
@@ -1230,15 +1203,18 @@ struct FlowPillView: View {
     // MARK: - 2. Full 9-Control Symmetric Open Rail (1:1 Parity with Electron open-rail.js)
 
     private var openRailContent: some View {
-        let sessionsCount = max(hudSync.counts.sessions, AppState.shared.tasks.count)
+        let sessionsCount = HeyApexHost.isDesktopInstalled
+            ? hudSync.counts.sessions
+            : max(hudSync.counts.sessions, AppState.shared.tasks.count)
         let boardCount = hudSync.counts.board
-        let approvalsCount = max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
-        let restCount = approvalsCount > 0 ? approvalsCount : max(hudSync.counts.restCount, sessionsCount)
+        let approvalsCount = HeyApexHost.isDesktopInstalled
+            ? hudSync.counts.approvals
+            : max(hudSync.counts.approvals, AppState.shared.pendingApproval != nil ? 1 : 0)
         let restWarn = hudSync.counts.restNeedsAttention || approvalsCount > 0
 
         return Group {
             if vertical {
-                VStack(spacing: 3) {
+                VStack(spacing: 4) {
                     railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
                         triggerRailAction("launch:sessions")
                     }
@@ -1252,7 +1228,7 @@ struct FlowPillView: View {
                         triggerRailAction("launch:dispatch")
                     }
                     railSeparator(verticalBar: false)
-                    centerMarkButton(restCount: restCount, warn: restWarn)
+                    centerMarkButton(warn: restWarn)
                     railSeparator(verticalBar: false)
                     railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
                         model.dictate?()
@@ -1278,11 +1254,11 @@ struct FlowPillView: View {
                         }
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 10)
                 .frame(width: Self.railHeight)
             } else {
                 HStack(spacing: 0) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 8.5) {
                         railControl(id: "sessions", glyph: .sessions, label: "Sessions", tip: "⌥S", count: sessionsCount, warn: false) {
                             triggerRailAction("launch:sessions")
                         }
@@ -1299,10 +1275,10 @@ struct FlowPillView: View {
                     }
                     .frame(width: Self.railWingLength, alignment: .trailing)
 
-                    centerMarkButton(restCount: restCount, warn: restWarn)
-                        .padding(.horizontal, 2)
+                    centerMarkButton(warn: restWarn)
+                        .padding(.horizontal, 4)
 
-                    HStack(spacing: 2.5) {
+                    HStack(spacing: 3.5) {
                         railSeparator(verticalBar: true)
                         railControl(id: "dictate", glyph: .dictate, label: "Dictate", tip: model.keySymbol, count: 0, warn: false) {
                             model.dictate?()
@@ -1330,7 +1306,7 @@ struct FlowPillView: View {
                     }
                     .frame(width: Self.railWingLength, alignment: .leading)
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 12)
                 .frame(height: Self.railHeight)
             }
         }
@@ -1343,7 +1319,7 @@ struct FlowPillView: View {
             .padding(verticalBar ? .horizontal : .vertical, 2)
     }
 
-    private func centerMarkButton(restCount: Int, warn: Bool) -> some View {
+    private func centerMarkButton(warn: Bool) -> some View {
         let mark = activeMark
         let tipText: String = {
             let base = "Animation: \(mark.label) · \(mark.next.label) next"
@@ -1360,7 +1336,7 @@ struct FlowPillView: View {
             ZStack {
                 if isGlassDiscMode {
                     Circle()
-                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.66))
+                        .fill(Color(red: 10 / 255, green: 12 / 255, blue: 15 / 255).opacity(0.74))
                         .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
                 HeyApexVesperMarkView(
@@ -1374,12 +1350,6 @@ struct FlowPillView: View {
                 .animation(.easeOut(duration: 0.14), value: markHovered)
             }
             .frame(width: 26, height: 26)
-            .overlay(alignment: .topTrailing) {
-                if restCount > 0 {
-                    pillBadge(count: restCount, warn: warn)
-                        .offset(x: 2, y: -1)
-                }
-            }
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -1447,20 +1417,16 @@ struct FlowPillView: View {
     private func pillBadge(count: Int, warn: Bool) -> some View {
         let bg = warn
             ? Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
-            : (isLightGlass ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255) : Color.white)
+            : (isLightGlass ? Color.black.opacity(0.10) : Color.white.opacity(0.18))
         let fg = warn
             ? Color(red: 26 / 255, green: 15 / 255, blue: 0 / 255)
-            : (isLightGlass ? Color.white : Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
+            : primaryInk
         return Text(count > 9 ? "9+" : "\(count)")
-            .font(.system(size: 8.5, weight: .heavy).monospacedDigit())
+            .font(.system(size: 8, weight: .semibold).monospacedDigit())
             .foregroundColor(fg)
             .padding(.horizontal, 3)
-            .frame(minWidth: 12.5, minHeight: 12.5)
+            .frame(minWidth: 11, minHeight: 11)
             .background(Capsule().fill(bg))
-            .overlay(
-                Capsule()
-                    .stroke(cutoutRingColor, lineWidth: 1.5)
-            )
             .allowsHitTesting(false)
     }
 
@@ -1757,13 +1723,9 @@ private struct FlowAnnouncementView: View {
         .padding(.trailing, 8)
         .padding(.vertical, 9)
         .background(
-            ZStack {
-                HeyApexGlassBackdrop(isLight: isLight, cornerRadius: 16)
-                shape.fill(isLight ? Color.white.opacity(0.92) : Color(red: 13 / 255, green: 15 / 255, blue: 20 / 255).opacity(0.84))
-            }
-            .clipShape(CssStadiumShape(maxRadius: 16))
-            .compositingGroup()
-            .shadow(color: .black.opacity(isLight ? 0.14 : 0.42), radius: 14, y: 4)
+            shape
+                .fill(isLight ? Color.white.opacity(0.96) : Color(red: 13 / 255, green: 14 / 255, blue: 18 / 255).opacity(0.95))
+                .shadow(color: .black.opacity(isLight ? 0.14 : 0.42), radius: 14, y: 4)
         )
         .overlay(shape.strokeBorder(hairline, lineWidth: 1))
     }
@@ -1962,8 +1924,8 @@ final class FlowPillController {
             length = 190
             thickness = 46
         } else if model.hovered {
-            length = 310
-            thickness = 46
+            length = 380
+            thickness = 48
         } else {
             length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 132 : 66
             thickness = 38
