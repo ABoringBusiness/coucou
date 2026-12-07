@@ -105,6 +105,14 @@ if [ "$MODE" != "--finish" ]; then
     build \
     CONFIGURATION_BUILD_DIR="$BUILD_DIR"
 
+  if [ -f "$APP/Contents/MacOS/HeyApex Eye" ]; then
+    /usr/bin/strip -Sx "$APP/Contents/MacOS/HeyApex Eye" 2>/dev/null || true
+    IDENTITY_SIGN=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -1 | sed 's/.*"\(Developer ID Application[^"]*\)".*/\1/' || true)
+    if [ -n "$IDENTITY_SIGN" ]; then
+      codesign --force --options runtime --timestamp --entitlements Resources/CoucouReleaseCloud.entitlements --sign "$IDENTITY_SIGN" "$APP"
+    fi
+  fi
+
   [ -f "$APP/Contents/embedded.provisionprofile" ] || die "the provisioning profile was not embedded in the app"
   # The CloudKit container keeps its original name on purpose: it is a data
   # contract, not a label. Renaming it orphans every record already synced.

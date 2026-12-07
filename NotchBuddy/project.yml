@@ -183,10 +183,22 @@ targets:
           CODE_SIGN_ENTITLEMENTS: Resources/CoucouReleaseCloud.entitlements
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: PHONE_LINK
           PROVISIONING_PROFILE_SPECIFIER: "Coucou Developer ID"
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: non-global
+          DEAD_CODE_STRIPPING: YES
+          GCC_GENERATE_DEBUGGING_SYMBOLS: NO
+          SWIFT_COMPILATION_MODE: wholemodule
         ReleaseCloud:
           CODE_SIGN_ENTITLEMENTS: Resources/CoucouReleaseCloud.entitlements
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: PHONE_LINK
           PROVISIONING_PROFILE_SPECIFIER: "Coucou Developer ID"
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: non-global
+          DEAD_CODE_STRIPPING: YES
+          GCC_GENERATE_DEBUGGING_SYMBOLS: NO
+          SWIFT_COMPILATION_MODE: wholemodule
     dependencies:
       - package: FluidAudio
     postBuildScripts:

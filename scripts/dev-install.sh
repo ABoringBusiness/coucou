@@ -114,6 +114,19 @@ if [ -n "${APEX_STT_SRC}" ]; then
   chmod 755 "${BUILT}/Contents/Resources/bin/apex-stt"
 fi
 
+# Strip local and debug symbols from Release app binaries before signing so `nm` / Hopper / REA cannot read internal symbols.
+# Never pass `-T` on a SwiftUI executable: `-T` strips `__swift5_*` protocol conformance metadata needed at startup.
+if [ "${CONFIG}" = "Release" ] || [ "${CONFIG}" = "ReleaseCloud" ]; then
+  MAIN_BIN="${BUILT}/Contents/MacOS/${APP_BASENAME%.app}"
+  if [ -f "${MAIN_BIN}" ]; then
+    /usr/bin/strip -Sx "${MAIN_BIN}" 2>/dev/null || true
+  fi
+  if [ -x "${BUILT}/Contents/Resources/bin/apex-stt" ]; then
+    /usr/bin/strip -Sx "${BUILT}/Contents/Resources/bin/apex-stt" 2>/dev/null || true
+  fi
+  find "${BUILT}" \( -name "*.dSYM" -o -name "*.bcsymbolmap" -o -name "*.swiftmodule" -o -name "*.swiftdoc" \) -exec rm -rf {} + 2>/dev/null || true
+fi
+
 if [ -n "${DEVID_CERT}" ]; then
   echo "Signing ${APP_BASENAME} with ${DEVID_CERT}..."
   if [ -x "${BUILT}/Contents/Resources/bin/apex-stt" ]; then

@@ -375,8 +375,12 @@ final class HeyApexHudSync: ObservableObject {
             let changed = (rawHold != lastSyncedVoiceHold)
             lastSyncedVoiceHold = rawHold
             if (applyHotkeyIfChanged && changed) || !UserDefaults.standard.bool(forKey: Self.explicitKeyChoiceDefaultsKey) {
-                if let mapped = Self.mapHudHoldKey(rawHold), FlowDictation.shared.key != mapped {
-                    FlowDictation.shared.syncKeyFromDesktop(mapped)
+                if let mapped = Self.mapHudHoldKey(rawHold) {
+                    DispatchQueue.main.async {
+                        if FlowDictation.shared.key != mapped {
+                            FlowDictation.shared.syncKeyFromDesktop(mapped)
+                        }
+                    }
                 }
             }
         }
@@ -400,8 +404,10 @@ final class HeyApexHudSync: ObservableObject {
             nextCounts.pillPinnedOpen = ppo
             if ppo != lastBridgedPinnedOpen {
                 lastBridgedPinnedOpen = ppo
-                if FlowDictation.shared.pill.model.pinnedOpen != ppo {
-                    FlowDictation.shared.pill.model.pinnedOpen = ppo
+                DispatchQueue.main.async {
+                    if FlowDictation.shared.pill.model.pinnedOpen != ppo {
+                        FlowDictation.shared.pill.model.pinnedOpen = ppo
+                    }
                 }
             }
         }
@@ -410,7 +416,9 @@ final class HeyApexHudSync: ObservableObject {
             if acc != lastBridgedAccent {
                 lastBridgedAccent = acc
                 if let tint = Self.mapAccentToMarkTint(acc) {
-                    FlowDictation.shared.pill.model.markTint = tint
+                    DispatchQueue.main.async {
+                        FlowDictation.shared.pill.model.markTint = tint
+                    }
                 }
             }
         }
@@ -489,8 +497,10 @@ final class HeyApexHudSync: ObservableObject {
             nextCounts.pillPinnedOpen = ppo
             if ppo != lastBridgedPinnedOpen {
                 lastBridgedPinnedOpen = ppo
-                if FlowDictation.shared.pill.model.pinnedOpen != ppo {
-                    FlowDictation.shared.pill.model.pinnedOpen = ppo
+                DispatchQueue.main.async {
+                    if FlowDictation.shared.pill.model.pinnedOpen != ppo {
+                        FlowDictation.shared.pill.model.pinnedOpen = ppo
+                    }
                 }
             }
         }
@@ -499,7 +509,9 @@ final class HeyApexHudSync: ObservableObject {
             if acc != lastBridgedAccent {
                 lastBridgedAccent = acc
                 if let tint = Self.mapAccentToMarkTint(acc) {
-                    FlowDictation.shared.pill.model.markTint = tint
+                    DispatchQueue.main.async {
+                        FlowDictation.shared.pill.model.markTint = tint
+                    }
                 }
             }
         }
