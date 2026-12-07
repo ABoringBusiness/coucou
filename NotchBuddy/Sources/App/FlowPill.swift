@@ -327,6 +327,7 @@ final class FlowPillModel: ObservableObject {
     @Published var keyLabel = "Option ⌥"
     @Published var keySymbol = "⌥"
     @Published var keyRaw = "option"
+    @Published var tapKeyRaw = "option"
     @Published var liveTranscript = ""
     @Published var targetAppName: String? = nil
     @Published var edge: FlowPillEdge = .bottom
@@ -3409,6 +3410,7 @@ final class FlowPillController {
             visible: shouldOwnSlot,
             edge: model.edge,
             key: FlowKey(rawValue: model.keyRaw) ?? .option,
+            tapKey: FlowTapKey(rawValue: model.tapKeyRaw) ?? .option,
             polarity: HeyApexHudSync.shared.polarity
         )
     }

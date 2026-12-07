@@ -251,6 +251,7 @@ final class HeyApexHudSync: ObservableObject {
     private var notchWatchFD: Int32 = -1
     private var notchWatchSource: (any DispatchSourceFileSystemObject)?
     private var lastSyncedVoiceHold: String?
+    private var lastSyncedDictTap: String?
     private var lastBridgedMarkName: String?
     private var lastBridgedAccent: String?
     private var lastBridgedPinnedOpen: Bool?
@@ -300,8 +301,7 @@ final class HeyApexHudSync: ObservableObject {
     }
 
     func activateSync() {
-        let hasExplicitEyeChoice = UserDefaults.standard.bool(forKey: Self.explicitKeyChoiceDefaultsKey)
-        reloadHudSettings(applyHotkeyIfChanged: !hasExplicitEyeChoice)
+        reloadHudSettings(applyHotkeyIfChanged: true)
         reloadPillBridge()
         startWatching()
     }
@@ -381,6 +381,16 @@ final class HeyApexHudSync: ObservableObject {
                             FlowDictation.shared.syncKeyFromDesktop(mapped)
                         }
                     }
+                }
+            }
+        }
+
+        if let rawTap = json["dictTap"] as? String {
+            let changed = (rawTap != lastSyncedDictTap)
+            lastSyncedDictTap = rawTap
+            if changed || applyHotkeyIfChanged, let mappedTap = Self.mapHudTapKey(rawTap) {
+                DispatchQueue.main.async {
+                    FlowDictation.shared.syncTapKeyFromDesktop(mappedTap)
                 }
             }
         }
@@ -539,6 +549,23 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
+    static func mapHudTapKey(_ raw: String) -> FlowTapKey? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "option", "alt", "leftOption", "rightOption":
+            return .option
+        case "control", "ctrl", "leftControl", "rightControl":
+            return .control
+        case "command", "meta", "leftCommand", "rightCommand":
+            return .command
+        case "fn", "globe":
+            return .fn
+        case "off", "none", "disabled":
+            return .off
+        default:
+            return nil
+        }
+    }
+
     static func mapHudHoldKey(_ raw: String) -> FlowKey? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "option", "alt", "leftOption", "leftAlt":
@@ -578,7 +605,7 @@ final class HeyApexHudSync: ObservableObject {
         return String(merged.joined(separator: ", ").prefix(880))
     }
 
-    static func writeActiveMarker(visible: Bool, edge: FlowPillEdge, key: FlowKey, polarity: HeyApexPillPolarity) {
+    static func writeActiveMarker(visible: Bool, edge: FlowPillEdge, key: FlowKey, tapKey: FlowTapKey = .option, polarity: HeyApexPillPolarity) {
         let url = activeMarkerURL
         let fm = FileManager.default
         if !visible {
@@ -596,6 +623,7 @@ final class HeyApexHudSync: ObservableObject {
             "bundleId": "ai.heyapex.eye",
             "edge": edge.rawValue,
             "key": key.rawValue,
+            "tapKey": tapKey.rawValue,
             "polarity": polarity.rawValue,
             "trusted": axOK,
             "canWatchKeys": axOK || imOK,

@@ -4,6 +4,60 @@ import ApplicationServices
 import Carbon
 import Speech
 
+/// Modifier double-tap gesture synced from HeyApex `dictTap` (`hud-settings.json`).
+enum FlowTapKey: String, CaseIterable, Identifiable {
+    case option, control, command, fn, off
+
+    var id: String { rawValue }
+
+    func matchesKeyCode(_ code: UInt16) -> Bool {
+        switch self {
+        case .option:
+            return code == UInt16(kVK_Option) || code == UInt16(kVK_RightOption)
+        case .control:
+            return code == UInt16(kVK_Control) || code == UInt16(kVK_RightControl)
+        case .command:
+            return code == UInt16(kVK_Command) || code == UInt16(kVK_RightCommand)
+        case .fn:
+            return code == UInt16(kVK_Function)
+        case .off:
+            return false
+        }
+    }
+
+    func isDown(_ flags: NSEvent.ModifierFlags) -> Bool {
+        let raw = flags.rawValue
+        switch self {
+        case .option:
+            return flags.contains(.option) || (raw & 0x0000_0060 != 0)
+        case .control:
+            return flags.contains(.control) || (raw & 0x0000_2001 != 0)
+        case .command:
+            return flags.contains(.command) || (raw & 0x0000_0018 != 0)
+        case .fn:
+            return flags.contains(.function)
+        case .off:
+            return false
+        }
+    }
+
+    func hasOtherModifiers(_ flags: NSEvent.ModifierFlags) -> Bool {
+        let mods = flags.intersection([.command, .control, .option, .shift])
+        switch self {
+        case .option:
+            return !mods.subtracting([.option]).isEmpty
+        case .control:
+            return !mods.subtracting([.control]).isEmpty
+        case .command:
+            return !mods.subtracting([.command]).isEmpty
+        case .fn:
+            return !mods.isEmpty
+        case .off:
+            return true
+        }
+    }
+}
+
 /// The key that you hold to dictate.
 enum FlowKey: String, CaseIterable, Identifiable {
     case option, rightOption, rightCommand, rightControl, fn
@@ -75,6 +129,7 @@ final class FlowDictation: ObservableObject {
     static let enabledKey = "flowDictationEnabled"
     static let tailMilliseconds = 35
     static let keyKey = "flowDictationKey"
+    static let tapKeyDefaultsKey = "flowDictationTapKey"
 
     @Published var isEnabled: Bool = {
         if UserDefaults.standard.object(forKey: FlowDictation.enabledKey) == nil {
@@ -109,6 +164,31 @@ final class FlowDictation: ObservableObject {
         key = next
         suppressExplicitKeySave = false
     }
+
+    @Published var tapKey: FlowTapKey = FlowTapKey(rawValue: UserDefaults.standard.string(forKey: FlowDictation.tapKeyDefaultsKey) ?? "") ?? .option {
+        didSet {
+            UserDefaults.standard.set(tapKey.rawValue, forKey: Self.tapKeyDefaultsKey)
+            resetTapKeyState()
+            pill.model.tapKeyRaw = tapKey.rawValue
+            pill.syncActiveMarker()
+        }
+    }
+
+    func syncTapKeyFromDesktop(_ next: FlowTapKey) {
+        if tapKey != next {
+            tapKey = next
+        }
+    }
+
+    private var tapKeyDownAt: Double?
+    private var tapKeyChorded = false
+    private var lastCleanTapKeyUpAt: Double = 0
+
+    private func resetTapKeyState() {
+        tapKeyDownAt = nil
+        tapKeyChorded = false
+        lastCleanTapKeyUpAt = 0
+    }
     /// Where the pill lives: centred along the bottom, or on the left or right edge.
     @Published var pillEdge: FlowPillEdge = FlowPillEdge(rawValue: UserDefaults.standard.string(forKey: "flowPillEdge") ?? "") ?? .bottom {
         didSet {
@@ -135,11 +215,11 @@ final class FlowDictation: ObservableObject {
         let bands = FlowAudioBands()
         self.bands = bands
         pill = FlowPillController(bands: bands)
-        // The pill's buttons, under the pointer.
-        pill.setEdge(pillEdge)
         pill.model.keyLabel = key.label
         pill.model.keySymbol = key.symbol
         pill.model.keyRaw = key.rawValue
+        pill.model.tapKeyRaw = tapKey.rawValue
+        pill.setEdge(pillEdge)
         pill.model.dictate = { [weak self] in self?.startHandsFree() }
         pill.model.finishDictation = { [weak self] in self?.finishFromPill() }
         pill.model.cancelDictation = { [weak self] in self?.cancelAll() }
@@ -292,13 +372,49 @@ final class FlowDictation: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         switch type {
         case .keyDown:
+            tapKeyChorded = true
+            lastCleanTapKeyUpAt = 0
             if keyCode == UInt16(kVK_Escape) { apply(logic.escape()) }
             else if logic.phase == .idle, Self.isPasteAgain(characters: characters, flags: flags) { pasteAgain() }
             else { apply(logic.otherKey()) }
         case .flagsChanged where key.matchesKeyCode(keyCode):
+            resetTapKeyState()
             apply(key.isDown(flags) ? logic.keyDown(at: now) : logic.keyUp(at: now))
+        case .flagsChanged where tapKey != .off && tapKey.matchesKeyCode(keyCode):
+            handleSecondaryTapKey(flags: flags, now: now)
         default:
-            break
+            if type == .flagsChanged, tapKeyDownAt != nil, tapKey.hasOtherModifiers(flags) {
+                tapKeyChorded = true
+            }
+        }
+    }
+
+    private func handleSecondaryTapKey(flags: NSEvent.ModifierFlags, now: Double) {
+        if tapKey.isDown(flags) {
+            if logic.phase == .locked {
+                resetTapKeyState()
+                finishFromPill()
+                return
+            }
+            tapKeyDownAt = now
+            tapKeyChorded = tapKey.hasOtherModifiers(flags)
+        } else {
+            defer {
+                tapKeyDownAt = nil
+                tapKeyChorded = false
+            }
+            guard !tapKeyChorded, let downAt = tapKeyDownAt, (now - downAt) < FlowKeyLogic.holdThreshold else {
+                lastCleanTapKeyUpAt = 0
+                return
+            }
+            if lastCleanTapKeyUpAt > 0, (now - lastCleanTapKeyUpAt) <= FlowKeyLogic.doubleTapWindow {
+                lastCleanTapKeyUpAt = 0
+                if logic.phase == .idle, current == nil {
+                    startHandsFree()
+                }
+            } else {
+                lastCleanTapKeyUpAt = now
+            }
         }
     }
 
