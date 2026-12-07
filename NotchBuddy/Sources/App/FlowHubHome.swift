@@ -48,14 +48,23 @@ struct HubHomePage: View {
                         .foregroundColor(HubTheme.secondary)
                 }
                 Button {
-                    router.page = .notes
-                    if Parakeet.shared.isReady, !NoteTaker.shared.isRecording {
-                        Task { await NoteTaker.shared.start() }
+                    if NoteTaker.shared.isRecording {
+                        NoteTaker.shared.stop()
+                        router.page = .notes
+                    } else {
+                        router.page = .notes
+                        if Parakeet.shared.isReady {
+                            Task { await NoteTaker.shared.start() }
+                        }
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Circle().fill(HubTheme.live).frame(width: 6, height: 6)
-                        Text(NoteTaker.shared.isRecording ? "Live Note" : "Note Call")
+                        if NoteTaker.shared.isRecording {
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous).fill(HubTheme.onAccent).frame(width: 7, height: 7)
+                        } else {
+                            Circle().fill(HubTheme.live).frame(width: 6, height: 6)
+                        }
+                        Text(NoteTaker.shared.isRecording ? "Stop Note" : "Note Call")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .foregroundColor(HubTheme.onAccent)

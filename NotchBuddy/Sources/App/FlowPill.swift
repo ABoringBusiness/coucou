@@ -2467,7 +2467,9 @@ struct FlowPillView: View {
         Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
         Button("Dictate Hands-Free") { model.dictate?() }
         Button(model.noteStartedAt == nil ? "Start Meeting Note (⌥M)" : "Stop Meeting Note") {
-            if HeyApexHost.isDesktopRunning {
+            if model.noteStartedAt != nil || NoteTaker.shared.isRecording {
+                if let stop = model.stopNote { stop() } else { NoteTaker.shared.stop() }
+            } else if HeyApexHost.isDesktopRunning {
                 triggerRailAction("launch:meeting")
             } else {
                 model.toggleNote?()
@@ -2588,7 +2590,10 @@ struct FlowPillView: View {
                         triggerRailAction("launch:ask")
                     }
                     railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
-                        if HeyApexHost.isDesktopRunning {
+                        if model.noteStartedAt != nil || NoteTaker.shared.isRecording {
+                            if let stop = model.stopNote { stop() } else { NoteTaker.shared.stop() }
+                            FlowDictation.shared.pill.setNote(nil)
+                        } else if HeyApexHost.isDesktopRunning {
                             triggerRailAction("launch:meeting")
                         } else {
                             model.toggleNote?()
@@ -2645,7 +2650,10 @@ struct FlowPillView: View {
                         }
                         Spacer(minLength: 0)
                         railControl(id: "meeting", glyph: .meeting, label: "Meeting", tip: "⌥M", count: 0, warn: false) {
-                            if HeyApexHost.isDesktopRunning {
+                            if model.noteStartedAt != nil || NoteTaker.shared.isRecording {
+                                if let stop = model.stopNote { stop() } else { NoteTaker.shared.stop() }
+                                FlowDictation.shared.pill.setNote(nil)
+                            } else if HeyApexHost.isDesktopRunning {
                                 triggerRailAction("launch:meeting")
                             } else {
                                 model.toggleNote?()
@@ -3024,12 +3032,26 @@ struct FlowPillView: View {
                 .foregroundColor(primaryInk)
                 .lineLimit(1)
         }
-        Button { model.stopNote?() } label: {
-            RoundedRectangle(cornerRadius: 1.8, style: .continuous)
-                .fill(primaryInk)
-                .frame(width: 6.5, height: 6.5)
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(chipHoverFill))
+        Button {
+            if let stop = model.stopNote {
+                stop()
+            } else {
+                NoteTaker.shared.stop()
+            }
+            if model.noteStartedAt != nil {
+                FlowDictation.shared.pill.setNote(nil)
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(chipHoverFill)
+                    .frame(width: 22, height: 22)
+                RoundedRectangle(cornerRadius: 1.8, style: .continuous)
+                    .fill(primaryInk)
+                    .frame(width: 7, height: 7)
+            }
+            .frame(width: 24, height: 24)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(String(localized: "notes.stop"))

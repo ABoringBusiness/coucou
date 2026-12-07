@@ -223,6 +223,7 @@ final class FlowDictation: ObservableObject {
         pill.model.dictate = { [weak self] in self?.startHandsFree() }
         pill.model.finishDictation = { [weak self] in self?.finishFromPill() }
         pill.model.cancelDictation = { [weak self] in self?.cancelAll() }
+        pill.model.stopNote = { NoteTaker.shared.stop() }
         pill.model.toggleNote = { NoteTaker.shared.toggleFromPill() }
         pill.model.openHub = { FlowHubController.shared.show() }
         hostObservers = HeyApexHost.observeLifecycle { [weak self] in

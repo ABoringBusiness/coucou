@@ -163,6 +163,8 @@ struct HeyApexPillTests {
         check(!dictationSrc.contains("let preferFastApple"), "FlowDictation never downgrades Whisper Turbo to stock Apple SFSpeechRecognizer")
         check(dictationSrc.contains("FlowAudioDucking.shared.duckForDictation()"), "FlowDictation ducks background audio on start")
         check(dictationSrc.contains("FlowAudioDucking.shared.restoreNow()"), "FlowDictation restores background audio on finish and abort")
+        check(dictationSrc.contains("pill.model.stopNote = { NoteTaker.shared.stop() }"), "FlowDictation wires pill.model.stopNote so the recording pill stop button works")
+        check(pillSrc.contains("NoteTaker.shared.stop()") && pillSrc.contains(".contentShape(Circle())"), "FlowPill stop button falls back to NoteTaker.shared.stop() with full circular hit area")
         let duckSrc = try String(contentsOf: root.appendingPathComponent("NotchBuddy/Sources/App/FlowAudioDucking.swift"), encoding: .utf8)
         check(duckSrc.contains("kAudioHardwareServiceDeviceProperty_VirtualMainVolume"), "FlowAudioDucking uses sub-millisecond CoreAudio VirtualMainVolume")
 
