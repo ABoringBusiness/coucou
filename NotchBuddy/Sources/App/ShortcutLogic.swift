@@ -21,6 +21,10 @@ enum ShortcutAction: String, CaseIterable, Sendable {
     case talkToCoucou      = "talkToCoucou"       // (unset) — start listening without wake phrase (non-AppStore)
     case captureScreen     = "captureScreen"      // ⌘⇧S — capture a part of the screen for Claude (non-AppStore)
     case quickScreenshot   = "quickScreenshot"    // ⌘⇧2 — capture full screen to clipboard & 30-day archive (non-AppStore)
+    case dictateHandsFree  = "dictateHandsFree"   // ⌘⇧D — start / finish hands-free dictation (non-AppStore)
+    case pasteLastDictation = "pasteLastDictation" // ⌃⌘V — paste last dictation again (non-AppStore)
+    case toggleMeetingNote = "toggleMeetingNote"  // ⌘⇧M — start / stop meeting note (non-AppStore)
+    case toggleBottomPill  = "toggleBottomPill"   // ⌘⌥⇧H — show / hide bottom pill (non-AppStore)
 
     // MARK: UserDefaults keys
 
@@ -54,12 +58,24 @@ enum ShortcutAction: String, CaseIterable, Sendable {
         case .talkToCoucou:      return String(localized: "shortcut.talk-to-coucou")
         case .captureScreen:     return String(localized: "shortcut.capture")
         case .quickScreenshot:   return "Quick full-screen screenshot"
+        case .dictateHandsFree:  return "Dictate hands-free (start / finish)"
+        case .pasteLastDictation: return "Paste last dictation again"
+        case .toggleMeetingNote: return "Start / stop meeting note"
+        case .toggleBottomPill:  return "Show / hide bottom pill"
         }
     }
 
     /// Whether this action should be omitted from App Store builds.
     var isAppStoreOnly: Bool { false }
-    var isNonAppStore: Bool  { self == .attachFrontWindow || self == .talkToCoucou || self == .captureScreen || self == .quickScreenshot }
+    var isNonAppStore: Bool  {
+        switch self {
+        case .attachFrontWindow, .talkToCoucou, .captureScreen, .quickScreenshot,
+             .dictateHandsFree, .pasteLastDictation, .toggleMeetingNote, .toggleBottomPill:
+            return true
+        default:
+            return false
+        }
+    }
 
     /// Whether the shortcut is enabled by default.
     /// `toggleIsland` and `talkToCoucou` are off by default; all others are on.
@@ -113,6 +129,10 @@ enum ShortcutLogic {
         .talkToCoucou:      ShortcutSpec(keyCode: 9,  nsFlags: ShortcutSpec.ctrlOpt),  // ⌃⌥V (disabled by default)
         .captureScreen:     ShortcutSpec(keyCode: 1,  nsFlags: ShortcutSpec.cmdShift), // ⌘⇧S
         .quickScreenshot:   ShortcutSpec(keyCode: 19, nsFlags: ShortcutSpec.cmdShift), // ⌘⇧2
+        .dictateHandsFree:  ShortcutSpec(keyCode: 2,  nsFlags: ShortcutSpec.cmdShift), // ⌘⇧D
+        .pasteLastDictation: ShortcutSpec(keyCode: 9, nsFlags: ShortcutSpec.ctrlBit | ShortcutSpec.cmdBit), // ⌃⌘V
+        .toggleMeetingNote: ShortcutSpec(keyCode: 46, nsFlags: ShortcutSpec.cmdShift), // ⌘⇧M
+        .toggleBottomPill:  ShortcutSpec(keyCode: 4,  nsFlags: ShortcutSpec.cmdBit | ShortcutSpec.optBit | ShortcutSpec.shiftBit), // ⌘⌥⇧H
     ]
 
     // MARK: - Load / save (UserDefaults)
@@ -199,18 +219,30 @@ enum ShortcutLogic {
         return s
     }
 
-    /// Printable name for the most common virtual key codes.
+    static func isFunctionKey(_ code: UInt16) -> Bool {
+        let fKeys: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90]
+        return fKeys.contains(code)
+    }
+
+    /// Printable name for virtual key codes across standard macOS layouts.
     static func keyCodeToString(_ code: UInt16) -> String {
         let map: [UInt16: String] = [
             0:"A",  1:"S",  2:"D",  3:"F",  4:"H",  5:"G",  6:"Z",  7:"X",
             8:"C",  9:"V",  11:"B", 12:"Q", 13:"W", 14:"E", 15:"R", 16:"Y",
             17:"T", 31:"O", 32:"U", 33:"[", 34:"I", 35:"P", 37:"L", 38:"J",
             40:"K", 45:"N", 46:"M", 30:"]", 49:"Space",
-            36:"↩", 51:"⌫", 53:"⎋",
+            24:"=", 27:"-", 39:"'", 41:";", 42:"\\", 43:",", 44:"/", 47:".", 50:"`",
+            36:"↩", 48:"⇥", 51:"⌫", 53:"⎋", 117:"⌦",
+            115:"↖", 119:"↘", 116:"⇞", 121:"⇟",
             123:"←", 124:"→", 125:"↓", 126:"↑",
-            18:"1", 19:"2", 20:"3", 21:"4", 23:"5", 22:"6", 26:"7", 28:"8", 25:"9",
+            29:"0", 18:"1", 19:"2", 20:"3", 21:"4", 23:"5", 22:"6", 26:"7", 28:"8", 25:"9",
+            122:"F1", 120:"F2", 99:"F3", 118:"F4", 96:"F5", 97:"F6", 98:"F7", 100:"F8",
+            101:"F9", 109:"F10", 103:"F11", 111:"F12", 105:"F13", 107:"F14", 113:"F15",
+            106:"F16", 64:"F17", 79:"F18", 80:"F19", 90:"F20",
+            82:"KP0", 83:"KP1", 84:"KP2", 85:"KP3", 86:"KP4", 87:"KP5", 88:"KP6", 89:"KP7", 91:"KP8", 92:"KP9",
+            65:"KP.", 67:"KP*", 69:"KP+", 71:"Clear", 75:"KP/", 76:"KP↩", 78:"KP-", 81:"KP=",
         ]
-        return map[code] ?? "·"
+        return map[code] ?? "Key\(code)"
     }
 
     // MARK: - Card navigation (pure, no AppKit dependency)

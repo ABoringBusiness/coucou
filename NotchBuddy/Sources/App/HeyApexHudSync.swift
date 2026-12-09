@@ -372,10 +372,16 @@ final class HeyApexHudSync: ObservableObject {
         }
 
         if let rawHold = json["voiceHold"] as? String {
-            let changed = (rawHold != lastSyncedVoiceHold)
-            lastSyncedVoiceHold = rawHold
+            let voiceHoldChosen = (json["voiceHoldChosen"] as? Bool) ?? false
+            let normalizedHold = (rawHold == "rightOption" && !voiceHoldChosen) ? "option" : rawHold
+            let changed = (normalizedHold != lastSyncedVoiceHold)
+            lastSyncedVoiceHold = normalizedHold
             if (applyHotkeyIfChanged && changed) || !UserDefaults.standard.bool(forKey: Self.explicitKeyChoiceDefaultsKey) {
-                if let mapped = Self.mapHudHoldKey(rawHold) {
+                if let custom = Self.parseCustomHudHoldKey(normalizedHold) {
+                    DispatchQueue.main.async {
+                        FlowDictation.shared.syncKeyFromDesktop(.custom, customCode: custom.code, customFlags: custom.flags)
+                    }
+                } else if let mapped = Self.mapHudHoldKey(normalizedHold) {
                     DispatchQueue.main.async {
                         if FlowDictation.shared.key != mapped {
                             FlowDictation.shared.syncKeyFromDesktop(mapped)
@@ -551,12 +557,22 @@ final class HeyApexHudSync: ObservableObject {
 
     static func mapHudTapKey(_ raw: String) -> FlowTapKey? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
-        case "option", "alt", "leftOption", "rightOption":
+        case "option", "alt":
             return .option
-        case "control", "ctrl", "leftControl", "rightControl":
+        case "leftOption", "leftAlt":
+            return .leftOption
+        case "rightOption", "rightAlt":
+            return .rightOption
+        case "control", "ctrl":
             return .control
+        case "leftControl", "leftCtrl":
+            return .leftControl
+        case "rightControl", "rightCtrl":
+            return .rightControl
         case "command", "meta", "leftCommand", "rightCommand":
             return .command
+        case "shift", "leftShift", "rightShift":
+            return .shift
         case "fn", "globe":
             return .fn
         case "off", "none", "disabled":
@@ -566,20 +582,75 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
+    static func parseCustomHudHoldKey(_ raw: String) -> (code: UInt16, flags: UInt)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("custom:") else { return nil }
+        let parts = trimmed.split(separator: ":")
+        guard parts.count == 3,
+              let code = UInt16(parts[1]),
+              let flags = UInt(parts[2]) else { return nil }
+        return (code, flags)
+    }
+
     static func mapHudHoldKey(_ raw: String) -> FlowKey? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
-        case "option", "alt", "leftOption", "leftAlt":
+        case "option", "alt":
             return .option
+        case "leftOption", "leftAlt":
+            return .leftOption
         case "rightOption", "rightAlt":
             return .rightOption
         case "fn", "globe":
             return .fn
-        case "rightMeta", "rightCommand", "command", "meta":
+        case "command", "meta":
+            return .command
+        case "leftCommand", "leftMeta":
+            return .leftCommand
+        case "rightMeta", "rightCommand":
             return .rightCommand
-        case "rightCtrl", "rightControl", "control", "ctrl":
+        case "control", "ctrl":
+            return .control
+        case "leftControl", "leftCtrl":
+            return .leftControl
+        case "rightCtrl", "rightControl":
             return .rightControl
+        case "shift":
+            return .shift
+        case "leftShift":
+            return .leftShift
+        case "rightShift":
+            return .rightShift
         default:
             return nil
+        }
+    }
+
+    static func writeHudDictationPrefs(voiceHold: String?, dictTap: String?) {
+        let url = hudSettingsURL
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var json: [String: Any] = [:]
+        if let data = try? Data(contentsOf: url),
+           let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            json = existing
+        }
+        if let voiceHold {
+            shared.lastSyncedVoiceHold = voiceHold
+            json["voiceHold"] = voiceHold
+            json["voiceHoldChosen"] = true
+        }
+        if let dictTap {
+            shared.lastSyncedDictTap = dictTap
+            json["dictTap"] = dictTap
+        }
+        guard let out = try? JSONSerialization.data(withJSONObject: json, options: []) else { return }
+        let tmp = dir.appendingPathComponent(".hud-settings.\(UUID().uuidString).tmp")
+        do {
+            try out.write(to: tmp, options: .atomic)
+            _ = try fm.replaceItemAt(url, withItemAt: tmp)
+        } catch {
+            try? fm.removeItem(at: tmp)
         }
     }
 

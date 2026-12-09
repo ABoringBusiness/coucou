@@ -2414,25 +2414,33 @@ struct ShortcutRecorderButton: View {
     @Binding var flags: UInt
     @Binding var code: UInt16
     @State private var isRecording = false
+    @State private var monitorToken: Any? = nil
 
     var body: some View {
         Button {
-            guard !isRecording else { return }
+            if isRecording {
+                stopRecording()
+                return
+            }
             isRecording = true
-            var token: Any?
-            token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            monitorToken = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
-                guard !mods.isEmpty else { return event }
+                if event.keyCode == 53 && mods.isEmpty {
+                    DispatchQueue.main.async { stopRecording() }
+                    return nil
+                }
+                guard !mods.isEmpty || ShortcutLogic.isFunctionKey(event.keyCode) else { return event }
+                let cleanFlags = mods.rawValue & ShortcutSpec.modMask
+                let capturedCode = event.keyCode
                 DispatchQueue.main.async {
-                    self.flags = mods.rawValue
-                    self.code = event.keyCode
-                    self.isRecording = false
-                    if let t = token { NSEvent.removeMonitor(t) }
+                    self.flags = cleanFlags
+                    self.code = capturedCode
+                    stopRecording()
                 }
                 return nil
             }
         } label: {
-            Text(isRecording ? "Press keys…" : shortcutLabel)
+            Text(isRecording ? "Press keys… (Esc)" : shortcutLabel)
                 .font(.system(size: 11, design: .monospaced))
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(isRecording ? Pace.mintSoft : Pace.sunk)
@@ -2440,28 +2448,100 @@ struct ShortcutRecorderButton: View {
                 .overlay(RoundedRectangle(cornerRadius: Pace.r, style: .continuous).stroke(isRecording ? Pace.mint : Pace.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .onDisappear { stopRecording() }
+    }
+
+    private func stopRecording() {
+        isRecording = false
+        if let t = monitorToken {
+            NSEvent.removeMonitor(t)
+            monitorToken = nil
+        }
     }
 
     private var shortcutLabel: String {
-        let f = NSEvent.ModifierFlags(rawValue: flags)
-        var s = ""
-        if f.contains(.control) { s += "⌃" }
-        if f.contains(.option)  { s += "⌥" }
-        if f.contains(.shift)   { s += "⇧" }
-        if f.contains(.command) { s += "⌘" }
-        s += keyChar(code)
+        let s = ShortcutLogic.displayString(for: ShortcutSpec(keyCode: code, nsFlags: flags))
         return s.isEmpty ? "None" : s
     }
+}
 
-    private func keyChar(_ c: UInt16) -> String {
-        let map: [UInt16: String] = [
-            0:"A", 1:"S", 2:"D", 3:"F", 4:"H", 5:"G", 6:"Z", 7:"X", 8:"C", 9:"V",
-            11:"B", 12:"Q", 13:"W", 14:"E", 15:"R", 16:"Y", 17:"T", 31:"O", 32:"U",
-            34:"I", 37:"L", 38:"J", 40:"K", 45:"N", 46:"M", 49:"Space", 50:"`", 27:"-"
-        ]
-        return map[c] ?? "·"
+#if !APPSTORE
+/// Records ANY hold-to-dictate trigger: a single modifier (Left ⌥, Right ⌥, Fn, Left/Right ⌃,
+/// Left/Right ⌘, Left/Right ⇧) OR any key / modifier+key chord.
+struct HoldKeyRecorderButton: View {
+    @ObservedObject private var flow = FlowDictation.shared
+    @State private var isRecording = false
+    @State private var monitorToken: Any? = nil
+    @State private var pendingModCode: UInt16? = nil
+
+    var body: some View {
+        Button {
+            if isRecording {
+                stopRecording()
+                return
+            }
+            isRecording = true
+            pendingModCode = nil
+            monitorToken = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+                if event.type == .keyDown {
+                    let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                    if event.keyCode == 53 && mods.isEmpty {
+                        DispatchQueue.main.async { stopRecording() }
+                        return nil
+                    }
+                    let capturedCode = event.keyCode
+                    let capturedFlags = event.modifierFlags
+                    DispatchQueue.main.async {
+                        flow.recordHoldKey(keyCode: capturedCode, flags: capturedFlags)
+                        stopRecording()
+                    }
+                    return nil
+                } else if event.type == .flagsChanged {
+                    guard let modKey = FlowKey.fromModifierKeyCode(event.keyCode) else { return event }
+                    if modKey.isDown(event.modifierFlags) {
+                        pendingModCode = event.keyCode
+                    } else if pendingModCode == event.keyCode {
+                        let capturedCode = event.keyCode
+                        let capturedFlags = event.modifierFlags
+                        DispatchQueue.main.async {
+                            flow.recordHoldKey(keyCode: capturedCode, flags: capturedFlags)
+                            stopRecording()
+                        }
+                    }
+                    return nil
+                }
+                return event
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isRecording ? "record.circle.fill" : "keyboard")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(isRecording ? "Press any key… (Esc)" : (flow.key == .custom ? "Key: \(flow.customHoldDisplay)" : "Record key…"))
+                    .font(.system(size: 11, weight: .medium, design: flow.key == .custom ? .monospaced : .default))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(isRecording ? Pace.mintSoft : Pace.sunk)
+            .clipShape(RoundedRectangle(cornerRadius: Pace.r, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Pace.r, style: .continuous)
+                    .stroke(isRecording || flow.key == .custom ? Pace.mint : Pace.line, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .onDisappear { stopRecording() }
+    }
+
+    private func stopRecording() {
+        isRecording = false
+        pendingModCode = nil
+        if let t = monitorToken {
+            NSEvent.removeMonitor(t)
+            monitorToken = nil
+        }
     }
 }
+#endif
 
 extension SettingsView {
     /// One section of Settings, for the Coucou Flow window.

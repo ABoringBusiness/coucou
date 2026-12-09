@@ -735,6 +735,33 @@ final class IslandWindowController: NSWindowController {
             appendAppLog("nb.log", "[Screenshot] ⌘⇧2 shortcut pressed")
             QuickScreenshot.shared.take()
             #endif
+
+        case .dictateHandsFree:
+            #if !APPSTORE
+            FlowDictation.shared.toggleHandsFreeFromShortcut()
+            #endif
+
+        case .pasteLastDictation:
+            #if !APPSTORE
+            FlowDictation.shared.pasteAgain()
+            #endif
+
+        case .toggleMeetingNote:
+            #if !APPSTORE
+            if NoteTaker.shared.isRecording || FlowDictation.shared.pill.model.noteStartedAt != nil {
+                NoteTaker.shared.stop()
+                FlowDictation.shared.pill.setNote(nil)
+            } else if HeyApexHost.isDesktopRunning {
+                _ = HeyApexHudSync.sendRailAction("launch:meeting")
+            } else {
+                NoteTaker.shared.toggleFromPill()
+            }
+            #endif
+
+        case .toggleBottomPill:
+            #if !APPSTORE
+            FlowDictation.shared.isEnabled.toggle()
+            #endif
         }
     }
 

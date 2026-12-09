@@ -243,17 +243,17 @@ struct HubHomePage: View {
             }
             Spacer()
             HStack(spacing: 2) {
-                ForEach(FlowKey.allCases) { k in
+                ForEach(FlowKey.quickStripCases) { k in
                     let selected = flow.key == k
                     Button {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                             flow.key = k
                         }
                     } label: {
-                        Text(k.label)
+                        Text(k == .option ? "Option ⌥" : k.symbol)
                             .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                             .foregroundColor(selected ? HubTheme.onAccent : HubTheme.secondary)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 10)
                             .frame(height: 25)
                             .background {
                                 if selected {
@@ -265,7 +265,10 @@ struct HubHomePage: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(k.label)
                 }
+                HoldKeyRecorderButton()
+                    .padding(.leading, 4)
             }
             .padding(2.5)
             .background(Capsule().fill(HubTheme.line.opacity(0.65)))

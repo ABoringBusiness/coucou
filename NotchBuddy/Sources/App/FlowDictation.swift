@@ -6,18 +6,58 @@ import Speech
 
 /// Modifier double-tap gesture synced from HeyApex `dictTap` (`hud-settings.json`).
 enum FlowTapKey: String, CaseIterable, Identifiable {
-    case option, control, command, fn, off
+    case option, leftOption, rightOption, control, leftControl, rightControl, command, shift, fn, off
 
     var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .option:       return "Option ⌥⌥ (Either)"
+        case .leftOption:   return "Left Option ⌥⌥"
+        case .rightOption:  return "Right Option ⌥⌥"
+        case .control:      return "Control ⌃⌃ (Either)"
+        case .leftControl:  return "Left Control ⌃⌃"
+        case .rightControl: return "Right Control ⌃⌃"
+        case .command:      return "Command ⌘⌘"
+        case .shift:        return "Shift ⇧⇧"
+        case .fn:           return "Fn / Globe"
+        case .off:          return "Off"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .option:       return "⌥⌥"
+        case .leftOption:   return "L⌥⌥"
+        case .rightOption:  return "R⌥⌥"
+        case .control:      return "⌃⌃"
+        case .leftControl:  return "L⌃⌃"
+        case .rightControl: return "R⌃⌃"
+        case .command:      return "⌘⌘"
+        case .shift:        return "⇧⇧"
+        case .fn:           return "fn fn"
+        case .off:          return "Off"
+        }
+    }
 
     func matchesKeyCode(_ code: UInt16) -> Bool {
         switch self {
         case .option:
             return code == UInt16(kVK_Option) || code == UInt16(kVK_RightOption)
+        case .leftOption:
+            return code == UInt16(kVK_Option)
+        case .rightOption:
+            return code == UInt16(kVK_RightOption)
         case .control:
             return code == UInt16(kVK_Control) || code == UInt16(kVK_RightControl)
+        case .leftControl:
+            return code == UInt16(kVK_Control)
+        case .rightControl:
+            return code == UInt16(kVK_RightControl)
         case .command:
             return code == UInt16(kVK_Command) || code == UInt16(kVK_RightCommand)
+        case .shift:
+            return code == UInt16(kVK_Shift) || code == UInt16(kVK_RightShift)
         case .fn:
             return code == UInt16(kVK_Function)
         case .off:
@@ -30,10 +70,20 @@ enum FlowTapKey: String, CaseIterable, Identifiable {
         switch self {
         case .option:
             return flags.contains(.option) || (raw & 0x0000_0060 != 0)
+        case .leftOption:
+            return (raw & 0x0000_0020 != 0) || (flags.contains(.option) && (raw & 0x0000_0040 == 0))
+        case .rightOption:
+            return raw & 0x0000_0040 != 0
         case .control:
             return flags.contains(.control) || (raw & 0x0000_2001 != 0)
+        case .leftControl:
+            return (raw & 0x0000_0001 != 0) || (flags.contains(.control) && (raw & 0x0000_2000 == 0))
+        case .rightControl:
+            return raw & 0x0000_2000 != 0
         case .command:
             return flags.contains(.command) || (raw & 0x0000_0018 != 0)
+        case .shift:
+            return flags.contains(.shift) || (raw & 0x0000_0006 != 0)
         case .fn:
             return flags.contains(.function)
         case .off:
@@ -44,12 +94,14 @@ enum FlowTapKey: String, CaseIterable, Identifiable {
     func hasOtherModifiers(_ flags: NSEvent.ModifierFlags) -> Bool {
         let mods = flags.intersection([.command, .control, .option, .shift])
         switch self {
-        case .option:
+        case .option, .leftOption, .rightOption:
             return !mods.subtracting([.option]).isEmpty
-        case .control:
+        case .control, .leftControl, .rightControl:
             return !mods.subtracting([.control]).isEmpty
         case .command:
             return !mods.subtracting([.command]).isEmpty
+        case .shift:
+            return !mods.subtracting([.shift]).isEmpty
         case .fn:
             return !mods.isEmpty
         case .off:
@@ -60,17 +112,25 @@ enum FlowTapKey: String, CaseIterable, Identifiable {
 
 /// The key that you hold to dictate.
 enum FlowKey: String, CaseIterable, Identifiable {
-    case option, rightOption, rightCommand, rightControl, fn
+    case option, rightOption, leftOption, fn, control, leftControl, rightControl, command, leftCommand, rightCommand, shift, leftShift, rightShift, custom
+
+    static let quickStripCases: [FlowKey] = [.option, .leftOption, .rightOption, .fn, .rightCommand, .rightControl]
+    static let standardCases: [FlowKey] = [.option, .leftOption, .rightOption, .fn, .control, .leftControl, .rightControl, .command, .leftCommand, .rightCommand, .shift, .leftShift, .rightShift]
 
     var id: String { rawValue }
 
     var keyCode: UInt16 {
         switch self {
-        case .option:       return UInt16(kVK_Option)
-        case .rightOption:  return UInt16(kVK_RightOption)
-        case .rightCommand: return UInt16(kVK_RightCommand)
-        case .rightControl: return UInt16(kVK_RightControl)
-        case .fn:           return UInt16(kVK_Function)
+        case .option, .leftOption:  return UInt16(kVK_Option)
+        case .rightOption:          return UInt16(kVK_RightOption)
+        case .command, .leftCommand:return UInt16(kVK_Command)
+        case .rightCommand:         return UInt16(kVK_RightCommand)
+        case .control, .leftControl:return UInt16(kVK_Control)
+        case .rightControl:         return UInt16(kVK_RightControl)
+        case .shift, .leftShift:    return UInt16(kVK_Shift)
+        case .rightShift:           return UInt16(kVK_RightShift)
+        case .fn:                   return UInt16(kVK_Function)
+        case .custom:               return UInt16(kVK_F5)
         }
     }
 
@@ -78,8 +138,32 @@ enum FlowKey: String, CaseIterable, Identifiable {
         switch self {
         case .option:
             return code == UInt16(kVK_Option) || code == UInt16(kVK_RightOption)
-        default:
-            return code == keyCode
+        case .leftOption:
+            return code == UInt16(kVK_Option)
+        case .rightOption:
+            return code == UInt16(kVK_RightOption)
+        case .control:
+            return code == UInt16(kVK_Control) || code == UInt16(kVK_RightControl)
+        case .leftControl:
+            return code == UInt16(kVK_Control)
+        case .rightControl:
+            return code == UInt16(kVK_RightControl)
+        case .command:
+            return code == UInt16(kVK_Command) || code == UInt16(kVK_RightCommand)
+        case .leftCommand:
+            return code == UInt16(kVK_Command)
+        case .rightCommand:
+            return code == UInt16(kVK_RightCommand)
+        case .shift:
+            return code == UInt16(kVK_Shift) || code == UInt16(kVK_RightShift)
+        case .leftShift:
+            return code == UInt16(kVK_Shift)
+        case .rightShift:
+            return code == UInt16(kVK_RightShift)
+        case .fn:
+            return code == UInt16(kVK_Function)
+        case .custom:
+            return false
         }
     }
 
@@ -88,29 +172,85 @@ enum FlowKey: String, CaseIterable, Identifiable {
         switch self {
         case .option:
             return flags.contains(.option) || (raw & 0x0000_0060 != 0)
-        case .rightOption:  return raw & 0x0000_0040 != 0
-        case .rightCommand: return raw & 0x0000_0010 != 0
-        case .rightControl: return raw & 0x0000_2000 != 0
-        case .fn:           return flags.contains(.function)
+        case .leftOption:
+            return (raw & 0x0000_0020 != 0) || (flags.contains(.option) && (raw & 0x0000_0040 == 0))
+        case .rightOption:
+            return raw & 0x0000_0040 != 0
+        case .control:
+            return flags.contains(.control) || (raw & 0x0000_2001 != 0)
+        case .leftControl:
+            return (raw & 0x0000_0001 != 0) || (flags.contains(.control) && (raw & 0x0000_2000 == 0))
+        case .rightControl:
+            return raw & 0x0000_2000 != 0
+        case .command:
+            return flags.contains(.command) || (raw & 0x0000_0018 != 0)
+        case .leftCommand:
+            return (raw & 0x0000_0008 != 0) || (flags.contains(.command) && (raw & 0x0000_0010 == 0))
+        case .rightCommand:
+            return raw & 0x0000_0010 != 0
+        case .shift:
+            return flags.contains(.shift) || (raw & 0x0000_0006 != 0)
+        case .leftShift:
+            return (raw & 0x0000_0002 != 0) || (flags.contains(.shift) && (raw & 0x0000_0004 == 0))
+        case .rightShift:
+            return raw & 0x0000_0004 != 0
+        case .fn:
+            return flags.contains(.function)
+        case .custom:
+            return false
         }
     }
 
     var symbol: String {
         switch self {
-        case .option, .rightOption: return "⌥"
-        case .rightCommand:         return "⌘"
-        case .rightControl:         return "⌃"
-        case .fn:                   return "fn"
+        case .option:        return "⌥"
+        case .leftOption:    return "L⌥"
+        case .rightOption:   return "R⌥"
+        case .command:       return "⌘"
+        case .leftCommand:   return "L⌘"
+        case .rightCommand:  return "R⌘"
+        case .control:       return "⌃"
+        case .leftControl:   return "L⌃"
+        case .rightControl:  return "R⌃"
+        case .shift:         return "⇧"
+        case .leftShift:     return "L⇧"
+        case .rightShift:    return "R⇧"
+        case .fn:            return "fn"
+        case .custom:        return "Key"
         }
     }
 
     var label: String {
         switch self {
-        case .option:       return "Option ⌥"
-        case .rightOption:  return "Right ⌥"
-        case .rightCommand: return "Right ⌘"
-        case .rightControl: return "Right ⌃"
-        case .fn:           return "Fn / Globe"
+        case .option:        return "Option ⌥ (Either)"
+        case .leftOption:    return "Left Option ⌥"
+        case .rightOption:   return "Right Option ⌥"
+        case .command:       return "Command ⌘ (Either)"
+        case .leftCommand:   return "Left Command ⌘"
+        case .rightCommand:  return "Right Command ⌘"
+        case .control:       return "Control ⌃ (Either)"
+        case .leftControl:   return "Left Control ⌃"
+        case .rightControl:  return "Right Control ⌃"
+        case .shift:         return "Shift ⇧ (Either)"
+        case .leftShift:     return "Left Shift ⇧"
+        case .rightShift:    return "Right Shift ⇧"
+        case .fn:            return "Fn / Globe"
+        case .custom:        return "Custom Key"
+        }
+    }
+
+    static func fromModifierKeyCode(_ code: UInt16) -> FlowKey? {
+        switch Int(code) {
+        case kVK_Option:       return .leftOption
+        case kVK_RightOption:  return .rightOption
+        case kVK_Control:      return .leftControl
+        case kVK_RightControl: return .rightControl
+        case kVK_Command:      return .leftCommand
+        case kVK_RightCommand: return .rightCommand
+        case kVK_Shift:        return .leftShift
+        case kVK_RightShift:   return .rightShift
+        case kVK_Function:     return .fn
+        default:               return nil
         }
     }
 }
@@ -130,6 +270,9 @@ final class FlowDictation: ObservableObject {
     static let tailMilliseconds = 35
     static let keyKey = "flowDictationKey"
     static let tapKeyDefaultsKey = "flowDictationTapKey"
+    static let customKeyCodeDefaultsKey = "flowDictationCustomKeyCode"
+    static let customFlagsDefaultsKey = "flowDictationCustomFlags"
+    static let rightOptionMigratedDefaultsKey = "flowDictationMigratedRightOptionV2"
 
     @Published var isEnabled: Bool = {
         if UserDefaults.standard.object(forKey: FlowDictation.enabledKey) == nil {
@@ -144,23 +287,107 @@ final class FlowDictation: ObservableObject {
         }
     }
     private var suppressExplicitKeySave = false
+    private var suppressTapKeySave = false
 
-    @Published var key: FlowKey = FlowKey(rawValue: UserDefaults.standard.string(forKey: FlowDictation.keyKey) ?? "") ?? .option {
+    @Published var customHoldKeyCode: UInt16 = {
+        if let v = UserDefaults.standard.object(forKey: FlowDictation.customKeyCodeDefaultsKey) as? Int {
+            return UInt16(v)
+        }
+        return UInt16(kVK_F5)
+    }() {
+        didSet {
+            UserDefaults.standard.set(Int(customHoldKeyCode), forKey: Self.customKeyCodeDefaultsKey)
+            updatePillKeyDisplay()
+        }
+    }
+
+    @Published var customHoldFlags: UInt = {
+        if let v = UserDefaults.standard.object(forKey: FlowDictation.customFlagsDefaultsKey) as? Int {
+            return UInt(v)
+        }
+        return 0
+    }() {
+        didSet {
+            UserDefaults.standard.set(Int(customHoldFlags), forKey: Self.customFlagsDefaultsKey)
+            updatePillKeyDisplay()
+        }
+    }
+
+    @Published var key: FlowKey = {
+        let ud = UserDefaults.standard
+        let saved = ud.string(forKey: FlowDictation.keyKey) ?? ""
+        if !ud.bool(forKey: FlowDictation.rightOptionMigratedDefaultsKey) {
+            ud.set(true, forKey: FlowDictation.rightOptionMigratedDefaultsKey)
+            if saved == FlowKey.rightOption.rawValue && !ud.bool(forKey: HeyApexHudSync.explicitKeyChoiceDefaultsKey) {
+                ud.set(FlowKey.option.rawValue, forKey: FlowDictation.keyKey)
+                return .option
+            }
+        }
+        return FlowKey(rawValue: saved) ?? .option
+    }() {
         didSet {
             UserDefaults.standard.set(key.rawValue, forKey: Self.keyKey)
             if !suppressExplicitKeySave {
                 UserDefaults.standard.set(true, forKey: HeyApexHudSync.explicitKeyChoiceDefaultsKey)
+                HeyApexHudSync.writeHudDictationPrefs(voiceHold: hudHoldString, dictTap: nil)
             }
-            pill.model.keyLabel = key.label
-            pill.model.keySymbol = key.symbol
-            pill.model.keyRaw = key.rawValue
+            updatePillKeyDisplay()
             pill.syncActiveMarker()
             cancelAll()
         }
     }
 
-    func syncKeyFromDesktop(_ next: FlowKey) {
+    var customHoldDisplay: String {
+        ShortcutLogic.displayString(for: ShortcutSpec(keyCode: customHoldKeyCode, nsFlags: customHoldFlags))
+    }
+
+    var activeHoldLabel: String {
+        key == .custom ? customHoldDisplay : key.label
+    }
+
+    var activeHoldSymbol: String {
+        key == .custom ? customHoldDisplay : key.symbol
+    }
+
+    private var hudHoldString: String {
+        switch key {
+        case .option:       return "option"
+        case .leftOption:   return "leftOption"
+        case .rightOption:  return "rightOption"
+        case .fn:           return "fn"
+        case .control:      return "control"
+        case .leftControl:  return "leftControl"
+        case .rightControl: return "rightControl"
+        case .command:      return "command"
+        case .leftCommand:  return "leftCommand"
+        case .rightCommand: return "rightCommand"
+        case .shift, .leftShift, .rightShift: return "shift"
+        case .custom:       return "custom:\(customHoldKeyCode):\(customHoldFlags)"
+        }
+    }
+
+    private func updatePillKeyDisplay() {
+        pill.model.keyLabel = activeHoldLabel
+        pill.model.keySymbol = activeHoldSymbol
+        pill.model.keyRaw = key.rawValue
+    }
+
+    func recordHoldKey(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
+        if let modKey = FlowKey.fromModifierKeyCode(keyCode) {
+            key = modKey
+            return
+        }
+        let cleanMods = flags.intersection([.command, .control, .option, .shift]).rawValue & ShortcutSpec.modMask
+        customHoldKeyCode = keyCode
+        customHoldFlags = cleanMods
+        key = .custom
+        HeyApexHudSync.writeHudDictationPrefs(voiceHold: hudHoldString, dictTap: nil)
+    }
+
+    func syncKeyFromDesktop(_ next: FlowKey, customCode: UInt16? = nil, customFlags: UInt? = nil) {
         suppressExplicitKeySave = true
+        if let customCode { customHoldKeyCode = customCode }
+        if let customFlags { customHoldFlags = customFlags }
         key = next
         suppressExplicitKeySave = false
     }
@@ -168,6 +395,9 @@ final class FlowDictation: ObservableObject {
     @Published var tapKey: FlowTapKey = FlowTapKey(rawValue: UserDefaults.standard.string(forKey: FlowDictation.tapKeyDefaultsKey) ?? "") ?? .option {
         didSet {
             UserDefaults.standard.set(tapKey.rawValue, forKey: Self.tapKeyDefaultsKey)
+            if !suppressTapKeySave {
+                HeyApexHudSync.writeHudDictationPrefs(voiceHold: nil, dictTap: tapKey.rawValue)
+            }
             resetTapKeyState()
             pill.model.tapKeyRaw = tapKey.rawValue
             pill.syncActiveMarker()
@@ -176,7 +406,9 @@ final class FlowDictation: ObservableObject {
 
     func syncTapKeyFromDesktop(_ next: FlowTapKey) {
         if tapKey != next {
+            suppressTapKeySave = true
             tapKey = next
+            suppressTapKeySave = false
         }
     }
 
@@ -215,8 +447,12 @@ final class FlowDictation: ObservableObject {
         let bands = FlowAudioBands()
         self.bands = bands
         pill = FlowPillController(bands: bands)
-        pill.model.keyLabel = key.label
-        pill.model.keySymbol = key.symbol
+        pill.model.keyLabel = key == .custom
+            ? ShortcutLogic.displayString(for: ShortcutSpec(keyCode: customHoldKeyCode, nsFlags: customHoldFlags))
+            : key.label
+        pill.model.keySymbol = key == .custom
+            ? ShortcutLogic.displayString(for: ShortcutSpec(keyCode: customHoldKeyCode, nsFlags: customHoldFlags))
+            : key.symbol
         pill.model.keyRaw = key.rawValue
         pill.model.tapKeyRaw = tapKey.rawValue
         pill.setEdge(pillEdge)
@@ -237,6 +473,17 @@ final class FlowDictation: ObservableObject {
         logic.lock()
         begin()
         pill.model.phase = .locked
+    }
+
+    func toggleHandsFreeFromShortcut() {
+        if logic.phase == .locked {
+            finishFromPill()
+        } else if logic.phase != .idle || current != nil {
+            cancelAll()
+        } else {
+            if !isEnabled { isEnabled = true }
+            startHandsFree()
+        }
     }
 
     /// The pill's ✓: stop listening and paste.
@@ -315,15 +562,18 @@ final class FlowDictation: ObservableObject {
 
     private func installMonitors() {
         // A global monitor sees the key in other apps, a local one while Coucou itself is in front.
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: { [weak self] event in
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             let info = (event.type, event.keyCode, event.modifierFlags,
-                        event.type == .keyDown ? event.charactersIgnoringModifiers : nil)
-            MainActor.assumeIsolated { self?.handle(type: info.0, keyCode: info.1, flags: info.2, characters: info.3) }
+                        event.type == .keyDown ? event.charactersIgnoringModifiers : nil,
+                        event.type == .keyDown ? event.isARepeat : false)
+            MainActor.assumeIsolated { self?.handle(type: info.0, keyCode: info.1, flags: info.2, characters: info.3, isRepeat: info.4) }
         }) { monitors.append(global) }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown], handler: { [weak self] event in
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             let info = (event.type, event.keyCode, event.modifierFlags,
-                        event.type == .keyDown ? event.charactersIgnoringModifiers : nil)
-            MainActor.assumeIsolated { self?.handle(type: info.0, keyCode: info.1, flags: info.2, characters: info.3) }
+                        event.type == .keyDown ? event.charactersIgnoringModifiers : nil,
+                        event.type == .keyDown ? event.isARepeat : false)
+            MainActor.assumeIsolated { self?.handle(type: info.0, keyCode: info.1, flags: info.2, characters: info.3, isRepeat: info.4) }
             return event
         }) { monitors.append(local) }
     }
@@ -369,15 +619,31 @@ final class FlowDictation: ObservableObject {
         }
     }
 
-    private func handle(type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags, characters: String?) {
+    private func matchesCustomHoldDown(keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        guard key == .custom, keyCode == customHoldKeyCode else { return false }
+        let activeMods = flags.intersection([.command, .control, .option, .shift]).rawValue & ShortcutSpec.modMask
+        return activeMods == (customHoldFlags & ShortcutSpec.modMask)
+    }
+
+    private func handle(type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags, characters: String?, isRepeat: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         switch type {
         case .keyDown:
+            if matchesCustomHoldDown(keyCode: keyCode, flags: flags) {
+                guard !isRepeat else { return }
+                resetTapKeyState()
+                apply(logic.keyDown(at: now))
+                return
+            }
             tapKeyChorded = true
             lastCleanTapKeyUpAt = 0
             if keyCode == UInt16(kVK_Escape) { apply(logic.escape()) }
-            else if logic.phase == .idle, Self.isPasteAgain(characters: characters, flags: flags) { pasteAgain() }
+            else if logic.phase == .idle, !ShortcutLogic.isEnabled(.pasteLastDictation), Self.isPasteAgain(characters: characters, flags: flags) { pasteAgain() }
             else { apply(logic.otherKey()) }
+        case .keyUp:
+            if key == .custom, keyCode == customHoldKeyCode {
+                apply(logic.keyUp(at: now))
+            }
         case .flagsChanged where key.matchesKeyCode(keyCode):
             resetTapKeyState()
             apply(key.isDown(flags) ? logic.keyDown(at: now) : logic.keyUp(at: now))

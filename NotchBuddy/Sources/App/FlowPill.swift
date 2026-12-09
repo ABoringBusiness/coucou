@@ -2464,9 +2464,46 @@ struct FlowPillView: View {
             }
         }
         Divider()
+        Menu("Dictation Hold Key (\(FlowDictation.shared.activeHoldLabel))") {
+            ForEach(FlowKey.standardCases) { k in
+                Button {
+                    FlowDictation.shared.key = k
+                } label: {
+                    if FlowDictation.shared.key == k {
+                        Label(k.label, systemImage: "checkmark")
+                    } else {
+                        Text(k.label)
+                    }
+                }
+            }
+            if FlowDictation.shared.key == .custom {
+                Label("Custom (\(FlowDictation.shared.customHoldDisplay))", systemImage: "checkmark")
+            }
+            Divider()
+            Button("Record Custom Key & All Shortcuts…") {
+                FlowHubController.shared.show(.settings)
+            }
+        }
+        Menu("Hands-Free Double-Tap (\(FlowDictation.shared.tapKey.label))") {
+            ForEach(FlowTapKey.allCases) { tk in
+                Button {
+                    FlowDictation.shared.tapKey = tk
+                } label: {
+                    if FlowDictation.shared.tapKey == tk {
+                        Label(tk.label, systemImage: "checkmark")
+                    } else {
+                        Text(tk.label)
+                    }
+                }
+            }
+        }
+        Button("Keyboard Shortcuts Studio…") {
+            FlowHubController.shared.show(.shortcuts)
+        }
+        Divider()
         Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
         Button("Dictate Hands-Free") { model.dictate?() }
-        Button(model.noteStartedAt == nil ? "Start Meeting Note (⌥M)" : "Stop Meeting Note") {
+        Button(model.noteStartedAt == nil ? "Start Meeting Note (⌘⇧M)" : "Stop Meeting Note") {
             if model.noteStartedAt != nil || NoteTaker.shared.isRecording {
                 if let stop = model.stopNote { stop() } else { NoteTaker.shared.stop() }
             } else if HeyApexHost.isDesktopRunning {

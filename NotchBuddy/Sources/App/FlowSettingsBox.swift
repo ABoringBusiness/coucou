@@ -14,7 +14,7 @@ struct FlowSettingsBox: View {
                     Button(String(localized: "hub.open")) { FlowHubController.shared.show() }
                 }
 
-                Text(String(format: String(localized: "flow.how %@"), flow.key.label))
+                Text(String(format: String(localized: "flow.how %@"), flow.activeHoldLabel))
                     .font(.system(size: 11))
                     .foregroundColor(Pace.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -22,8 +22,24 @@ struct FlowSettingsBox: View {
                 HStack(spacing: 8) {
                     Text(String(localized: "flow.key"))
                     Picker(String(localized: "flow.key"), selection: $flow.key) {
-                        ForEach(FlowKey.allCases) { key in
+                        ForEach(FlowKey.standardCases) { key in
                             Text(verbatim: key.label).tag(key)
+                        }
+                        if flow.key == .custom {
+                            Text(verbatim: "Custom (\(flow.customHoldDisplay))").tag(FlowKey.custom)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                    HoldKeyRecorderButton()
+                }
+                .disabled(!flow.isEnabled)
+
+                HStack(spacing: 8) {
+                    Text("Double-tap latch")
+                    Picker("Double-tap latch", selection: $flow.tapKey) {
+                        ForEach(FlowTapKey.allCases) { tk in
+                            Text(verbatim: tk.label).tag(tk)
                         }
                     }
                     .labelsHidden()

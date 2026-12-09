@@ -22,12 +22,18 @@ struct HubSettingsPage: View {
                 }
                 HubDivider()
                 HubRow(title: String(localized: "hub.settings.hold"),
-                       detail: flow.key == .fn ? String(localized: "flow.fn-help") : nil) {
-                    Picker("", selection: $flow.key) {
-                        ForEach(FlowKey.allCases) { Text(verbatim: $0.label).tag($0) }
+                       detail: flow.key == .fn ? String(localized: "flow.fn-help") : "Pick any modifier (Left ⌥, Right ⌥, Either ⌥, Fn, ⌃, ⌘, ⇧) or click Record key… to bind any key or chord") {
+                    HStack(spacing: 8) {
+                        Picker("", selection: $flow.key) {
+                            ForEach(FlowKey.standardCases) { Text(verbatim: $0.label).tag($0) }
+                            if flow.key == .custom {
+                                Text(verbatim: "Custom (\(flow.customHoldDisplay))").tag(FlowKey.custom)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        HoldKeyRecorderButton()
                     }
-                    .labelsHidden()
-                    .fixedSize()
                 }
                 HubDivider()
                 HubRow(title: String(localized: "flow.edge")) {
@@ -63,18 +69,24 @@ struct HubSettingsPage: View {
                 }
                 HubDivider()
                 HubRow(title: String(localized: "hub.settings.handsfree"),
-                       detail: String(localized: "hub.settings.handsfree-detail")) {
-                    HubKeyCap(text: "\(flow.key.symbol) \(flow.key.symbol)")
-                }
-                HubDivider()
-                HubRow(title: String(localized: "hub.settings.paste-again"),
-                       detail: String(localized: "hub.settings.paste-again-detail")) {
-                    HubKeyCap(text: "⌃⌘V")
+                       detail: "Double-tap to latch hands-free dictation, or bind any chord in Shortcut Studio below") {
+                    Picker("", selection: $flow.tapKey) {
+                        ForEach(FlowTapKey.allCases) { tk in
+                            Text(verbatim: tk.label).tag(tk)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
                 }
                 HubDivider()
                 HubRow(title: String(localized: "hub.settings.cancel")) {
                     HubKeyCap(text: String(localized: "hub.key-esc"))
                 }
+            }
+
+            HubLabel("Shortcut Studio — Bind Any Key for Any Action")
+            HubCard {
+                ShortcutsSettingsView()
             }
 
             HubLabel(String(localized: "flow.ai.title"))

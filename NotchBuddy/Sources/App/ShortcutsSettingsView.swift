@@ -16,11 +16,57 @@ struct ShortcutsSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            #if !APPSTORE
+            dictationTriggersSection
+            #endif
             globalSection
             islandSection
         }
         .onAppear { reload() }
     }
+
+    #if !APPSTORE
+    @ObservedObject private var flow = FlowDictation.shared
+
+    private var dictationTriggersSection: some View {
+        GroupBox("Dictation Triggers (Hold & Double-Tap)") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Text("Hold to dictate")
+                        .font(.system(size: 12))
+                        .frame(minWidth: 160, alignment: .leading)
+                    Spacer(minLength: 4)
+                    Picker("", selection: $flow.key) {
+                        ForEach(FlowKey.standardCases) { k in
+                            Text(verbatim: k.label).tag(k)
+                        }
+                        if flow.key == .custom {
+                            Text(verbatim: "Custom (\(flow.customHoldDisplay))").tag(FlowKey.custom)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 185)
+                    HoldKeyRecorderButton()
+                }
+                Divider()
+                HStack(spacing: 10) {
+                    Text("Double-tap hands-free latch")
+                        .font(.system(size: 12))
+                        .frame(minWidth: 160, alignment: .leading)
+                    Spacer(minLength: 4)
+                    Picker("", selection: $flow.tapKey) {
+                        ForEach(FlowTapKey.allCases) { tk in
+                            Text(verbatim: tk.label).tag(tk)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                }
+            }
+            .padding(6)
+        }
+    }
+    #endif
 
     // MARK: - Global shortcuts
 
