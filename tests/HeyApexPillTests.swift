@@ -87,6 +87,9 @@ struct HeyApexPillTests {
         check(pillSrc.contains("HeyApexTrackerPopover"), "FlowPill shows inline Liquid-Glass TopTracker control deck popover")
         check(pillSrc.contains("HeyApexLiveTimerCapsule"), "FlowPill shows live running timer capsule above the pill")
         check(pillSrc.contains("case tracker"), "ElectronRailGlyph includes 1:1 tracker stopwatch icon")
+        check(pillSrc.contains("case topEye") && pillSrc.contains("case topRight") && pillSrc.contains("case topLeft") && pillSrc.contains("case bottomRight") && pillSrc.contains("case bottomLeft") && pillSrc.contains("case custom"), "FlowPillEdge supports Top HeyApex Eye, all 4 corners, edges, and free drag position")
+        check(pillSrc.contains("FlowPillDragGrip") && pillSrc.contains("beginInteractiveDrag"), "FlowPill supports smooth screen-coordinate drag-and-snap repositioning")
+        check(pillSrc.contains("locationPickerBar"), "HeyApexTrackerPopover provides 1-click screen anchor location picker")
         for expectedMark in [
             "case vesper = \"vesper\"",
             "case nova = \"nova\"",

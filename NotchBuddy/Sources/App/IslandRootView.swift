@@ -167,19 +167,19 @@ struct IslandContainer: View {
                         )
                         .allowsHitTesting(false)
                 }
-            } else if !state.tasks.isEmpty || state.pendingApproval != nil {
-                // Optical 1.2pt shimmer lip along the bottom edge of the compact Notch when agents are active
+            } else if !state.tasks.isEmpty || state.pendingApproval != nil || hudSync.counts.tracker.running || hudSync.counts.tracker.paused {
+                // Optical 1.2pt shimmer lip along the bottom edge of the compact Notch when agents or time tracker are active
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: state.pendingApproval != nil
+                            colors: (state.pendingApproval != nil || hudSync.counts.tracker.paused)
                                 ? [.clear, Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255).opacity(0.85), .clear]
-                                : [.clear, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.80), Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.80), .clear],
+                                : [.clear, Color(red: 44 / 255, green: 229 / 255, blue: 155 / 255).opacity(0.85), Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255).opacity(0.80), .clear],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     )
-                    .frame(width: max(48, islandWidth * 0.56), height: 1.25)
+                    .frame(width: max(48, islandWidth * 0.56), height: 1.35)
                     .position(x: islandWidth * 0.5, y: islandHeight - 0.8)
                     .allowsHitTesting(false)
             }

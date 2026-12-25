@@ -73,6 +73,7 @@ struct HeyApexBridgedTrackerState: Equatable, Sendable {
     var shotIntervalMin: Double = 3.0
     var blurFrames: Bool = false
     var snoozedUntilMs: Int64 = 0
+    var shotCount: Int = 0
     var projects: [HeyApexTrackerProjectItem] = []
     var recentTasks: [String] = []
 }
@@ -283,6 +284,7 @@ final class HeyApexHudSync: ObservableObject {
     private var lastBridgedMarkName: String?
     private var lastBridgedAccent: String?
     private var lastBridgedPinnedOpen: Bool?
+    private var lastOptimisticTrackerAtMs: Int64 = 0
 
     static func mapAccentToMarkTint(_ raw: String?) -> HeyApexMarkTint? {
         guard let v = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !v.isEmpty else { return nil }
@@ -349,6 +351,7 @@ final class HeyApexHudSync: ObservableObject {
                 src.setEventHandler { [weak self] in
                     MainActor.assumeIsolated {
                         self?.reloadHudSettings(applyHotkeyIfChanged: true)
+                        self?.reloadPillBridge()
                     }
                 }
                 src.setCancelHandler {
@@ -596,6 +599,7 @@ final class HeyApexHudSync: ObservableObject {
             if let v = trk["shotIntervalMin"] as? NSNumber { parsed.shotIntervalMin = max(0.5, v.doubleValue) }
             parsed.blurFrames = (trk["blurFrames"] as? Bool) ?? false
             if let v = trk["snoozedUntilMs"] as? NSNumber { parsed.snoozedUntilMs = v.int64Value }
+            if let v = trk["shotCount"] as? NSNumber { parsed.shotCount = max(0, v.intValue) }
             if let rawProjs = trk["projects"] as? [[String: Any]] {
                 parsed.projects = rawProjs.compactMap { item in
                     guard let id = item["id"] as? String, !id.isEmpty else { return nil }
@@ -608,6 +612,11 @@ final class HeyApexHudSync: ObservableObject {
                 parsed.recentTasks = rawRecent.filter { !$0.isEmpty }
             }
             nextCounts.tracker = parsed
+        } else {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            if nowMs - lastOptimisticTrackerAtMs > 4_000 {
+                nextCounts.tracker = Self.loadDesktopTrackingFallback()
+            }
         }
         if nextCounts != counts {
             counts = nextCounts
@@ -777,8 +786,215 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
-    static func sendRailAction(_ actionId: String, payload: [String: Any]? = nil) -> Bool {
-        guard HeyApexHost.isDesktopRunning else { return false }
+    nonisolated static var desktopTrackingStateURL: URL {
+        heyApexSupportDir.appendingPathComponent("tracking-state.json")
+    }
+
+    nonisolated static func loadDesktopTrackingFallback() -> HeyApexBridgedTrackerState {
+        var parsed = HeyApexBridgedTrackerState()
+        guard let data = try? Data(contentsOf: desktopTrackingStateURL),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return parsed
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        parsed.shotsEnabled = (json["shotsEnabled"] as? Bool) ?? false
+        if let v = json["shotIntervalMin"] as? NSNumber { parsed.shotIntervalMin = max(0.5, v.doubleValue) }
+        parsed.blurFrames = (json["blurFrames"] as? Bool) ?? false
+        if let v = json["privateSnoozeUntilMs"] as? NSNumber, v.int64Value > nowMs {
+            parsed.snoozedUntilMs = v.int64Value
+        }
+        if let rawProjs = json["projects"] as? [[String: Any]] {
+            parsed.projects = rawProjs.prefix(12).compactMap { item in
+                guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+                let name = (item["name"] as? String) ?? "Project"
+                let bill = (item["billable"] as? Bool) ?? true
+                return HeyApexTrackerProjectItem(id: id, name: name, billable: bill)
+            }
+        }
+        let currentId = json["currentId"] as? String
+        let acts = (json["activities"] as? [[String: Any]]) ?? []
+        let cal = Calendar.current
+        let todayStartMs = Int64(cal.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+        var todaySum: Int64 = 0
+        var openAct: [String: Any]? = nil
+        var seenTasks = Set<String>()
+        for a in acts {
+            let status = (a["status"] as? String) ?? ""
+            let id = (a["id"] as? String) ?? ""
+            if let currentId, !currentId.isEmpty, id == currentId, status == "open" {
+                openAct = a
+            }
+            if let st = (a["startedAt"] as? NSNumber)?.int64Value, st >= todayStartMs {
+                let end = status == "open" ? nowMs : ((a["endedAt"] as? NSNumber)?.int64Value ?? st)
+                todaySum += max(0, end - st)
+            }
+            if let desc = (a["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !desc.isEmpty, desc != "Untitled work", seenTasks.count < 6 {
+                let key = desc.lowercased()
+                if seenTasks.insert(key).inserted {
+                    parsed.recentTasks.append(String(desc.prefix(96)))
+                }
+            }
+        }
+        parsed.todayMs = todaySum
+        let shots = (json["shots"] as? [[String: Any]]) ?? []
+        if let openAct {
+            parsed.running = true
+            parsed.startedAtMs = (openAct["startedAt"] as? NSNumber)?.int64Value ?? nowMs
+            parsed.projectId = (openAct["projectId"] as? String) ?? ""
+            parsed.projectName = (openAct["projectName"] as? String) ?? ""
+            parsed.task = (openAct["description"] as? String) ?? ""
+            parsed.billable = (openAct["billable"] as? Bool) ?? true
+            if let pct = openAct["activityPct"] as? NSNumber {
+                parsed.activityPct = max(0, min(100, pct.intValue))
+            }
+            let openId = (openAct["id"] as? String) ?? ""
+            parsed.shotCount = shots.filter { ($0["activityId"] as? String) == openId }.count
+        } else {
+            parsed.shotCount = shots.count
+            if let lastStop = json["lastStop"] as? [String: Any] {
+                let reason = (lastStop["reason"] as? String) ?? ""
+                parsed.paused = (reason == "pause")
+                parsed.idleStopped = (reason == "idle")
+                parsed.idleStoppedAtMs = (lastStop["endedAt"] as? NSNumber)?.int64Value ?? 0
+                parsed.projectId = (lastStop["projectId"] as? String) ?? ""
+                parsed.projectName = (lastStop["projectName"] as? String) ?? ""
+                parsed.task = (lastStop["description"] as? String) ?? ""
+                parsed.billable = (lastStop["billable"] as? Bool) ?? true
+            }
+        }
+        return parsed
+    }
+
+    @discardableResult
+    func dispatchTrackerAction(_ actionId: String, payload: [String: Any]? = nil) -> String {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        lastOptimisticTrackerAtMs = nowMs
+        var next = counts
+        var t = next.tracker
+        var feedback = "Updated"
+
+        if actionId == "tracker:start" {
+            let desc = (payload?["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !desc.isEmpty { t.task = desc }
+            else if t.task.isEmpty { t.task = "Tracked work session" }
+            if let pid = payload?["projectId"] as? String, !pid.isEmpty {
+                t.projectId = pid
+                if let hit = t.projects.first(where: { $0.id == pid }) { t.projectName = hit.name }
+            }
+            if let bill = payload?["billable"] as? Bool { t.billable = bill }
+            t.running = true
+            t.paused = false
+            t.idleStopped = false
+            t.startedAtMs = nowMs
+            feedback = "Timer started"
+        } else if actionId == "tracker:pause" {
+            if t.running, t.startedAtMs > 0 {
+                t.todayMs += max(0, nowMs - t.startedAtMs)
+            }
+            t.running = false
+            t.paused = true
+            t.startedAtMs = 0
+            feedback = "Timer paused"
+        } else if actionId == "tracker:resume" {
+            t.running = true
+            t.paused = false
+            t.idleStopped = false
+            t.startedAtMs = nowMs
+            feedback = "Timer resumed"
+        } else if actionId == "tracker:stop" {
+            if t.running, t.startedAtMs > 0 {
+                t.todayMs += max(0, nowMs - t.startedAtMs)
+            }
+            t.running = false
+            t.paused = false
+            t.idleStopped = false
+            t.startedAtMs = 0
+            feedback = "Session saved"
+        } else if actionId == "tracker:toggle" {
+            if t.running {
+                if t.startedAtMs > 0 { t.todayMs += max(0, nowMs - t.startedAtMs) }
+                t.running = false
+                t.paused = false
+                t.startedAtMs = 0
+                feedback = "Session saved"
+            } else {
+                t.running = true
+                t.paused = false
+                t.idleStopped = false
+                t.startedAtMs = nowMs
+                if t.task.isEmpty { t.task = "Tracked work session" }
+                feedback = "Timer started"
+            }
+        } else if actionId == "tracker:task" {
+            if let desc = (payload?["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+                t.task = desc
+                feedback = "Task updated"
+            }
+        } else if actionId == "tracker:manual" {
+            let mins = (payload?["durationMin"] as? Int) ?? ((payload?["durationMin"] as? NSNumber)?.intValue ?? 30)
+            if mins > 0 {
+                t.todayMs += Int64(mins) * 60_000
+                t.idleStopped = false
+                feedback = "Logged \(mins)m manual time"
+            }
+        } else if actionId == "tracker:billable:toggle" {
+            t.billable.toggle()
+            feedback = t.billable ? "Marked billable ($)" : "Marked non-billable"
+        } else if actionId == "tracker:shots:toggle" {
+            t.shotsEnabled.toggle()
+            feedback = t.shotsEnabled ? "Screenshots enabled" : "Screenshots paused"
+        } else if actionId == "tracker:blur:toggle" {
+            t.blurFrames.toggle()
+            feedback = t.blurFrames ? "Privacy blur enabled" : "Privacy blur off"
+        } else if actionId == "tracker:snooze:toggle" {
+            if t.snoozedUntilMs > nowMs {
+                t.snoozedUntilMs = 0
+                feedback = "Snooze cleared"
+            } else {
+                t.snoozedUntilMs = nowMs + 15 * 60_000
+                feedback = "Screenshots snoozed 15m"
+            }
+        } else if actionId == "tracker:discard-last" {
+            if t.shotCount > 0 {
+                t.shotCount -= 1
+                feedback = "Discarded last screenshot"
+            } else {
+                feedback = "No recent screenshot to discard"
+            }
+        } else if actionId.hasPrefix("tracker:interval:") {
+            let raw = String(actionId.dropFirst("tracker:interval:".count))
+            if let val = Double(raw), val > 0 {
+                t.shotIntervalMin = val
+                let lbl = val < 1 ? "\(Int(round(val * 60)))s" : "\(Int(round(val)))m"
+                feedback = "Capture cadence: \(lbl)"
+            }
+        } else if actionId.hasPrefix("tracker:project:") {
+            let pid = String(actionId.dropFirst("tracker:project:".count))
+            t.projectId = pid
+            if let hit = t.projects.first(where: { $0.id == pid }) {
+                t.projectName = hit.name
+                t.billable = hit.billable
+                feedback = "Project: \(hit.name)"
+            } else {
+                feedback = "Project updated"
+            }
+        }
+
+        next.tracker = t
+        counts = next
+
+        let wrote = Self.sendRailAction(actionId, payload: payload, requireDesktopRunning: false)
+        if !HeyApexHost.isDesktopRunning, HeyApexHost.isDesktopInstalled, wrote {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.activates = false
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/HeyApex.app"), configuration: cfg)
+        }
+        return feedback
+    }
+
+    static func sendRailAction(_ actionId: String, payload: [String: Any]? = nil, requireDesktopRunning: Bool = true) -> Bool {
+        if requireDesktopRunning && !HeyApexHost.isDesktopRunning { return false }
         let dir = actionRequestURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var envelope: [String: Any] = [
@@ -790,11 +1006,15 @@ final class HeyApexHudSync: ObservableObject {
             envelope["payload"] = payload
         }
         guard let data = try? JSONSerialization.data(withJSONObject: envelope) else { return false }
+        let tmp = dir.appendingPathComponent(".flow-pill.action.\(UUID().uuidString).tmp")
         do {
-            try data.write(to: actionRequestURL, options: .atomic)
+            try data.write(to: tmp, options: .atomic)
+            _ = try FileManager.default.replaceItemAt(actionRequestURL, withItemAt: tmp)
             return true
         } catch {
-            return false
+            try? data.write(to: actionRequestURL, options: .atomic)
+            try? FileManager.default.removeItem(at: tmp)
+            return FileManager.default.fileExists(atPath: actionRequestURL.path)
         }
     }
 }

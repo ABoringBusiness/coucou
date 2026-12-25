@@ -36,11 +36,14 @@ struct HubSettingsPage: View {
                     }
                 }
                 HubDivider()
-                HubRow(title: String(localized: "flow.edge")) {
+                HubRow(title: String(localized: "flow.edge"), detail: "Dock at Top HeyApex Eye, any screen corner, left/right edge, or drag the pill/timer grip anywhere") {
                     Picker("", selection: $flow.pillEdge) {
-                        ForEach(FlowPillEdge.allCases) { Text($0.label).tag($0) }
+                        ForEach(FlowPillEdge.presetCases) { Text($0.label).tag($0) }
+                        if flow.pillEdge == .custom {
+                            Text(FlowPillEdge.custom.label).tag(FlowPillEdge.custom)
+                        }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                     .labelsHidden()
                     .fixedSize()
                 }
