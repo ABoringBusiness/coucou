@@ -421,8 +421,15 @@ final class FlowDictation: ObservableObject {
         tapKeyChorded = false
         lastCleanTapKeyUpAt = 0
     }
-    /// Where the pill lives: centred along the bottom, or on the left or right edge.
-    @Published var pillEdge: FlowPillEdge = FlowPillEdge(rawValue: UserDefaults.standard.string(forKey: "flowPillEdge") ?? "") ?? .bottom {
+    /// Where the bottom pill lives: centred along the bottom (or optional left/right edge).
+    @Published var pillEdge: FlowPillEdge = {
+        let saved = UserDefaults.standard.string(forKey: "flowPillEdge") ?? ""
+        if let valid = FlowPillEdge(rawValue: saved) {
+            return valid
+        }
+        UserDefaults.standard.set(FlowPillEdge.bottom.rawValue, forKey: "flowPillEdge")
+        return .bottom
+    }() {
         didSet {
             UserDefaults.standard.set(pillEdge.rawValue, forKey: "flowPillEdge")
             pill.setEdge(pillEdge)

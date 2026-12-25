@@ -90,68 +90,69 @@ enum HeyApexHost {
 }
 
 enum FlowPillEdge: String, CaseIterable, Identifiable {
-    case bottom
-    case topEye
+    case bottom, left, right
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .bottom: return String(localized: "flow.edge.bottom")
+        case .left:   return String(localized: "flow.edge.left")
+        case .right:  return String(localized: "flow.edge.right")
+        }
+    }
+}
+
+enum TrackerOverlayAnchor: String, CaseIterable, Identifiable {
     case topRight
+    case topEye
     case topLeft
     case bottomRight
     case bottomLeft
-    case left
-    case right
+    case abovePill
+    case railOnly
     case custom
 
     var id: String { rawValue }
 
-    static var presetCases: [FlowPillEdge] {
-        [.topEye, .topRight, .topLeft, .bottom, .bottomRight, .bottomLeft, .left, .right]
-    }
-
-    var isVertical: Bool {
-        self == .left || self == .right
-    }
-
-    var isTopAnchored: Bool {
-        self == .topEye || self == .topRight || self == .topLeft
+    static var presetCases: [TrackerOverlayAnchor] {
+        [.topRight, .topEye, .topLeft, .bottomRight, .bottomLeft, .abovePill, .railOnly]
     }
 
     var label: String {
         switch self {
-        case .topEye:      return "Top · HeyApex Eye"
         case .topRight:    return "Top Right Corner"
+        case .topEye:      return "Top · HeyApex Eye"
         case .topLeft:     return "Top Left Corner"
-        case .bottom:      return "Bottom Center"
         case .bottomRight: return "Bottom Right Corner"
         case .bottomLeft:  return "Bottom Left Corner"
-        case .left:        return "Left Edge"
-        case .right:       return "Right Edge"
+        case .abovePill:   return "Above Bottom Pill"
+        case .railOnly:    return "Pill Dot Only (No Overlay)"
         case .custom:      return "Free Position (Dragged)"
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .topEye:      return "Top Eye"
         case .topRight:    return "Top R"
+        case .topEye:      return "Top Eye"
         case .topLeft:     return "Top L"
-        case .bottom:      return "Bottom"
         case .bottomRight: return "Bot R"
         case .bottomLeft:  return "Bot L"
-        case .left:        return "Left"
-        case .right:       return "Right"
+        case .abovePill:   return "Above Pill"
+        case .railOnly:    return "Pill Only"
         case .custom:      return "Free"
         }
     }
 
     var iconName: String {
         switch self {
-        case .topEye:      return "menubar.dock.rectangle"
         case .topRight:    return "arrow.up.right.square"
+        case .topEye:      return "menubar.dock.rectangle"
         case .topLeft:     return "arrow.up.left.square"
-        case .bottom:      return "dock.rectangle"
         case .bottomRight: return "arrow.down.right.square"
         case .bottomLeft:  return "arrow.down.left.square"
-        case .left:        return "sidebar.left"
-        case .right:       return "sidebar.right"
+        case .abovePill:   return "dock.rectangle"
+        case .railOnly:    return "eye.slash"
         case .custom:      return "arrow.up.and.down.and.arrow.left.and.right"
         }
     }
@@ -367,17 +368,10 @@ final class FlowPillModel: ObservableObject {
     static let markDefaultsKey = "heyApexPillMarkKind"
     static let markTintDefaultsKey = "heyApexPillMarkTint"
     static let pinnedOpenDefaultsKey = "heyApexPillPinnedOpen"
-    static let customNXDefaultsKey = "flowPillCustomNX"
-    static let customNYDefaultsKey = "flowPillCustomNY"
-    static let customTopDefaultsKey = "flowPillCustomOpensDown"
-    static let customColDefaultsKey = "flowPillCustomCol"
 
     @Published var phase: Phase = .idle
     @Published var noteStartedAt: Date?
     @Published var hovered = false
-    @Published var isDragging = false
-    @Published var customOpensDownward: Bool = UserDefaults.standard.bool(forKey: FlowPillModel.customTopDefaultsKey)
-    @Published var customHorizontalColumn: Int = UserDefaults.standard.integer(forKey: FlowPillModel.customColDefaultsKey)
     @Published var pinnedOpen: Bool = UserDefaults.standard.bool(forKey: FlowPillModel.pinnedOpenDefaultsKey) {
         didSet {
             UserDefaults.standard.set(pinnedOpen, forKey: Self.pinnedOpenDefaultsKey)
@@ -427,33 +421,6 @@ final class FlowPillModel: ObservableObject {
     var openHub: (@MainActor () -> Void)?
     var announcementAction: (@MainActor () -> Void)?
     var dismissAnnouncement: (@MainActor () -> Void)?
-
-    var resolvedOpensDownward: Bool {
-        if edge.isVertical { return false }
-        if edge.isTopAnchored { return true }
-        if edge == .custom { return customOpensDownward }
-        return false
-    }
-
-    var resolvedHorizontalColumn: Int {
-        switch edge {
-        case .topLeft, .bottomLeft:
-            return -1
-        case .topRight, .bottomRight:
-            return 1
-        case .custom:
-            return max(-1, min(1, customHorizontalColumn))
-        default:
-            return 0
-        }
-    }
-
-    var resolvedHorizontalAlignment: HorizontalAlignment {
-        let col = resolvedHorizontalColumn
-        if col < 0 { return .leading }
-        if col > 0 { return .trailing }
-        return .center
-    }
 
     func cycleMark() {
         selectMark(markKind.next)
@@ -2093,9 +2060,7 @@ struct FlowPillView: View {
     }
 
     private var open: Bool { look != .resting }
-    private var vertical: Bool { model.edge.isVertical }
-    private var opensDownward: Bool { model.resolvedOpensDownward }
-    private var horizontalAlign: HorizontalAlignment { model.resolvedHorizontalAlignment }
+    private var vertical: Bool { model.edge != .bottom }
 
     private var activeMark: HeyApexPillMarkKind {
         if let bridged = HeyApexPillMarkKind.fromBridge(hudSync.counts.markName) {
@@ -2280,17 +2245,20 @@ struct FlowPillView: View {
 
     private var hasActiveBubble: Bool {
         if model.announcement != nil { return true }
-        if model.trackerPopoverOpen { return true }
         if model.markPickerOpen && look == .toolbar { return true }
         if (model.tooltip ?? (vertical ? messageText : nil)) != nil { return true }
-        if hudSync.counts.tracker.running || hudSync.counts.tracker.paused { return true }
         return false
     }
 
     @ViewBuilder private var bubbleWithNeck: some View {
-        let widePopover = model.markPickerOpen || model.trackerPopoverOpen
+        let widePopover = model.markPickerOpen
         if isLiquidGlass && hasActiveBubble {
             switch model.edge {
+            case .bottom:
+                VStack(spacing: -2) {
+                    bubble
+                    LiquidGlassMetaballNeck(vertical: false, wide: widePopover)
+                }
             case .left:
                 HStack(spacing: -2) {
                     LiquidGlassMetaballNeck(vertical: true, wide: widePopover)
@@ -2300,18 +2268,6 @@ struct FlowPillView: View {
                 HStack(spacing: -2) {
                     bubble
                     LiquidGlassMetaballNeck(vertical: true, wide: widePopover)
-                }
-            default:
-                if opensDownward {
-                    VStack(alignment: horizontalAlign, spacing: -2) {
-                        LiquidGlassMetaballNeck(vertical: false, wide: widePopover)
-                        bubble
-                    }
-                } else {
-                    VStack(alignment: horizontalAlign, spacing: -2) {
-                        bubble
-                        LiquidGlassMetaballNeck(vertical: false, wide: widePopover)
-                    }
                 }
             }
         } else {
@@ -2323,18 +2279,14 @@ struct FlowPillView: View {
         let _ = themeObserver.revision
         let size = FlowPillController.size(for: model.edge)
         let stackSpacing: CGFloat = (isLiquidGlass && hasActiveBubble) ? -2 : 6
-        let frameAlign: Alignment = {
-            if model.edge == .left { return .leading }
-            if model.edge == .right { return .trailing }
-            let col = model.resolvedHorizontalColumn
-            if opensDownward {
-                return col < 0 ? .topLeading : (col > 0 ? .topTrailing : .top)
-            } else {
-                return col < 0 ? .bottomLeading : (col > 0 ? .bottomTrailing : .bottom)
-            }
-        }()
         Group {
             switch model.edge {
+            case .bottom:
+                VStack(spacing: stackSpacing) {
+                    Spacer(minLength: 0)
+                    bubbleWithNeck
+                    pillSurface
+                }
             case .left:
                 HStack(spacing: stackSpacing) {
                     pillSurface
@@ -2347,31 +2299,14 @@ struct FlowPillView: View {
                     bubbleWithNeck
                     pillSurface
                 }
-            default:
-                if opensDownward {
-                    VStack(alignment: horizontalAlign, spacing: stackSpacing) {
-                        pillSurface
-                        bubbleWithNeck
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, model.resolvedHorizontalColumn == 0 ? 0 : 6)
-                } else {
-                    VStack(alignment: horizontalAlign, spacing: stackSpacing) {
-                        Spacer(minLength: 0)
-                        bubbleWithNeck
-                        pillSurface
-                    }
-                    .padding(.horizontal, model.resolvedHorizontalColumn == 0 ? 0 : 6)
-                }
             }
         }
-        .frame(width: size.width, height: size.height, alignment: frameAlign)
+        .frame(width: size.width, height: size.height)
         .animation(.spring(response: 0.26, dampingFraction: 0.86), value: model.announcement)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: model.markPickerOpen)
-        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: model.trackerPopoverOpen)
         .animation(.easeOut(duration: 0.14), value: model.tooltip)
         .onChange(of: model.hovered) { _, isHovered in
-            if !isHovered && !model.isDragging {
+            if !isHovered {
                 pickerCloseTask?.cancel()
                 pickerCloseTask = nil
                 markHovered = false
@@ -2383,15 +2318,9 @@ struct FlowPillView: View {
 
     private var bubbleAnchor: UnitPoint {
         switch model.edge {
-        case .left:  return .leading
-        case .right: return .trailing
-        default:
-            let col = model.resolvedHorizontalColumn
-            if opensDownward {
-                return col < 0 ? .topLeading : (col > 0 ? .topTrailing : .top)
-            } else {
-                return col < 0 ? .bottomLeading : (col > 0 ? .bottomTrailing : .bottom)
-            }
+        case .bottom: return .bottom
+        case .left:   return .leading
+        case .right:  return .trailing
         }
     }
 
@@ -2414,30 +2343,6 @@ struct FlowPillView: View {
                 hairline: borderLine,
                 act: { model.announcementAction?() },
                 dismiss: { model.dismissAnnouncement?() }
-            )
-            .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
-        } else if model.trackerPopoverOpen {
-            HeyApexTrackerPopover(
-                tracker: hudSync.counts.tracker,
-                isLight: isLightGlass,
-                isLiquidGlass: isLiquidGlass,
-                primaryInk: primaryInk,
-                secondaryInk: secondaryInk,
-                hairline: hairlineColor,
-                chipHoverFill: chipHoverFill,
-                onSendAction: { act, payload in
-                    HeyApexHudSync.shared.dispatchTrackerAction(act, payload: payload)
-                },
-                onOpenDestination: { act in
-                    model.trackerPopoverOpen = false
-                    triggerRailAction(act)
-                },
-                onClose: {
-                    model.trackerPopoverOpen = false
-                },
-                onHoverChange: { inside in
-                    trackerCardHovered = inside
-                }
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         } else if model.markPickerOpen && look == .toolbar {
@@ -2500,25 +2405,6 @@ struct FlowPillView: View {
                 )
                 .fixedSize()
                 .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
-        } else if hudSync.counts.tracker.running || hudSync.counts.tracker.paused {
-            HeyApexLiveTimerCapsule(
-                tracker: hudSync.counts.tracker,
-                isLight: isLightGlass,
-                isLiquidGlass: isLiquidGlass,
-                primaryInk: primaryInk,
-                secondaryInk: secondaryInk,
-                hairline: hairlineColor,
-                chipHoverFill: chipHoverFill,
-                onExpand: {
-                    model.markPickerOpen = false
-                    model.tooltip = nil
-                    model.trackerPopoverOpen = true
-                },
-                onAction: { act in
-                    _ = HeyApexHudSync.shared.dispatchTrackerAction(act)
-                }
-            )
-            .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         }
     }
 
@@ -2567,40 +2453,33 @@ struct FlowPillView: View {
                 }
             )
             .animation(.spring(response: 0.28, dampingFraction: 0.85), value: look)
-            .padding(
-                model.edge == .left
-                    ? .leading
-                    : (model.edge == .right
-                        ? .trailing
-                        : (opensDownward ? .top : .bottom)),
-                4
-            )
+            .padding(model.edge == .bottom ? .bottom : (model.edge == .left ? .leading : .trailing), 4)
     }
 
-    @ViewBuilder private var pillLocationMenuItems: some View {
-        ForEach(FlowPillEdge.presetCases) { loc in
+    @ViewBuilder private var trackerLocationMenuItems: some View {
+        ForEach(TrackerOverlayAnchor.presetCases) { loc in
             Button {
-                FlowDictation.shared.pillEdge = loc
+                HeyApexTrackerOverlayController.shared.setAnchor(loc)
             } label: {
-                if model.edge == loc {
+                if HeyApexTrackerOverlayController.shared.anchor == loc {
                     Label(loc.label, systemImage: "checkmark")
                 } else {
                     Label(loc.label, systemImage: loc.iconName)
                 }
             }
         }
-        if model.edge == .custom {
+        if HeyApexTrackerOverlayController.shared.anchor == .custom {
             Divider()
             Label("Free Position (Dragged)", systemImage: "checkmark")
-            Button("Reset to Bottom Center") {
-                FlowDictation.shared.pillEdge = .bottom
+            Button("Reset Timer to Top Right") {
+                HeyApexTrackerOverlayController.shared.setAnchor(.topRight)
             }
         }
     }
 
     @ViewBuilder private var pillContextMenuItems: some View {
-        Menu("Move Pill & Timer Location (\(model.edge.shortLabel))") {
-            pillLocationMenuItems
+        Menu("Time Tracker Widget Location (\(HeyApexTrackerOverlayController.shared.anchor.shortLabel))") {
+            trackerLocationMenuItems
         }
         Button {
             let next = !(model.pinnedOpen || hudSync.counts.pillPinnedOpen)
@@ -2722,7 +2601,7 @@ struct FlowPillView: View {
             if hudSync.counts.tracker.running {
                 _ = HeyApexHudSync.shared.dispatchTrackerAction("tracker:stop")
             } else {
-                model.trackerPopoverOpen.toggle()
+                HeyApexTrackerOverlayController.shared.togglePopover()
             }
         }
         Button(hudSync.counts.tracker.blurFrames ? "Screenshot Blur: On (⌘⌥⌃U)" : "Screenshot Blur: Off (⌘⌥⌃U)") {
@@ -3047,7 +2926,7 @@ struct FlowPillView: View {
     private func toggleTrackerDeck() {
         model.tooltip = nil
         model.markPickerOpen = false
-        model.trackerPopoverOpen.toggle()
+        HeyApexTrackerOverlayController.shared.togglePopover()
     }
 
     private func railControl(
@@ -3704,12 +3583,12 @@ private final class FlowDragGripNSView: NSView {
         if !didMove && hypot(dx, dy) >= 3.5 {
             didMove = true
             MainActor.assumeIsolated {
-                FlowDictation.shared.pill.beginInteractiveDrag(at: startMouse)
+                HeyApexTrackerOverlayController.shared.beginInteractiveDrag(at: startMouse)
             }
         }
         if didMove {
             MainActor.assumeIsolated {
-                FlowDictation.shared.pill.updateInteractiveDrag(to: cur)
+                HeyApexTrackerOverlayController.shared.updateInteractiveDrag(to: cur)
             }
         }
     }
@@ -3719,7 +3598,7 @@ private final class FlowDragGripNSView: NSView {
         let cur = NSEvent.mouseLocation
         if didMove {
             MainActor.assumeIsolated {
-                FlowDictation.shared.pill.endInteractiveDrag(at: cur)
+                HeyApexTrackerOverlayController.shared.endInteractiveDrag(at: cur)
             }
         } else {
             let cb = onTap
@@ -3846,6 +3725,18 @@ private struct HeyApexLiveTimerCapsule: View {
             }
             .buttonStyle(.plain)
             .help(tracker.blurFrames ? "Screenshot blur ON (⌘⌥⌃U)" : "Screenshot blur OFF (⌘⌥⌃U)")
+
+            Button {
+                HeyApexTrackerOverlayController.shared.minimizeCapsuleToPillDot()
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundColor(secondaryInk)
+                    .frame(width: 19, height: 19)
+                    .background(Circle().fill(chipHoverFill))
+            }
+            .buttonStyle(.plain)
+            .help("Hide floating timer (keeps green running dot on bottom pill)")
         }
         .padding(.leading, 6)
         .padding(.trailing, 6)
@@ -3874,12 +3765,12 @@ private struct HeyApexLiveTimerCapsule: View {
             }
         )
         .contextMenu {
-            Section("Move Pill & Timer Location") {
-                ForEach(FlowPillEdge.presetCases) { loc in
+            Section("Timer Widget Location (Bottom Pill Stays Fixed)") {
+                ForEach(TrackerOverlayAnchor.presetCases) { loc in
                     Button {
-                        FlowDictation.shared.pillEdge = loc
+                        HeyApexTrackerOverlayController.shared.setAnchor(loc)
                     } label: {
-                        if FlowDictation.shared.pillEdge == loc {
+                        if HeyApexTrackerOverlayController.shared.anchor == loc {
                             Label(loc.label, systemImage: "checkmark")
                         } else {
                             Label(loc.label, systemImage: loc.iconName)
@@ -3905,7 +3796,7 @@ private struct HeyApexTrackerPopover: View {
     let onClose: () -> Void
     let onHoverChange: (Bool) -> Void
 
-    @ObservedObject private var flow = FlowDictation.shared
+    @ObservedObject private var overlay = HeyApexTrackerOverlayController.shared
     @State private var taskDraft: String = ""
     @State private var selectedProjectId: String = ""
     @State private var billableDraft: Bool = true
@@ -3977,6 +3868,10 @@ private struct HeyApexTrackerPopover: View {
         if !desc.isEmpty { payload["description"] = desc }
         if !pid.isEmpty { payload["projectId"] = pid }
         dispatch("tracker:start", payload)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(280))
+            HeyApexTrackerOverlayController.shared.closePopover()
+        }
     }
 
     private func submitManualEntry() {
@@ -4002,7 +3897,7 @@ private struct HeyApexTrackerPopover: View {
     }
 
     @ViewBuilder
-    private var headerBar: some View {
+    private var headerTitleRegion: some View {
         HStack(spacing: 5.5) {
             Circle()
                 .fill(tracker.running ? mint : (tracker.paused ? amber : secondaryInk.opacity(0.45)))
@@ -4030,6 +3925,19 @@ private struct HeyApexTrackerPopover: View {
             Text("Today \(HeyApexTrackerClockFmt.shortDuration(ms: tracker.todayMs))")
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                 .foregroundColor(secondaryInk)
+        }
+        .overlay(
+            FlowPillDragGrip {
+                locationDrawerOpen.toggle()
+            }
+        )
+        .help("Drag this header to move ONLY the time tracker anywhere on screen")
+    }
+
+    @ViewBuilder
+    private var headerBar: some View {
+        HStack(spacing: 5.5) {
+            headerTitleRegion
 
             ZStack {
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
@@ -4042,7 +3950,7 @@ private struct HeyApexTrackerPopover: View {
                 }
             }
             .frame(width: 20, height: 20)
-            .help("Drag anywhere on screen, or click to dock to Top HeyApex Eye / any corner")
+            .help("Drag to move timer anywhere, or click to choose corner / Top Eye / Pill Dot Only")
 
             Button {
                 billableDraft.toggle()
@@ -4076,18 +3984,18 @@ private struct HeyApexTrackerPopover: View {
         if locationDrawerOpen {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("Screen location · drag grip or pick anchor")
+                    Text("Timer location · bottom pill stays fixed")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(secondaryInk)
                     Spacer()
-                    if flow.pillEdge == .custom {
+                    if overlay.anchor == .custom {
                         Text("Free")
                             .font(.system(size: 8.5, weight: .bold))
                             .foregroundColor(mint)
                     }
                 }
-                let topRow: [FlowPillEdge] = [.topLeft, .topEye, .topRight, .left]
-                let botRow: [FlowPillEdge] = [.bottomLeft, .bottom, .bottomRight, .right]
+                let topRow: [TrackerOverlayAnchor] = [.topLeft, .topEye, .topRight]
+                let botRow: [TrackerOverlayAnchor] = [.bottomLeft, .abovePill, .bottomRight, .railOnly]
                 locationChipRow(topRow)
                 locationChipRow(botRow)
             }
@@ -4098,13 +4006,13 @@ private struct HeyApexTrackerPopover: View {
     }
 
     @ViewBuilder
-    private func locationChipRow(_ items: [FlowPillEdge]) -> some View {
+    private func locationChipRow(_ items: [TrackerOverlayAnchor]) -> some View {
         HStack(spacing: 4) {
             ForEach(items) { loc in
-                let chosen = flow.pillEdge == loc
+                let chosen = overlay.anchor == loc
                 Button {
-                    flow.pillEdge = loc
-                    flash("Moved to \(loc.label)")
+                    overlay.setAnchor(loc)
+                    flash("Timer: \(loc.label)")
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: loc.iconName).font(.system(size: 8.5, weight: .semibold))
@@ -4573,49 +4481,539 @@ private struct HeyApexTrackerPopover: View {
     }
 }
 
-// MARK: - Non-Activating First-Click Panel & Hosting View
+// MARK: - Detached Floating Time-Tracker Overlay Window (Moves Independently of Fixed Bottom Pill)
 
-final class FlowPillPanel: NSPanel {
+private struct TrackerContentSizeKey: PreferenceKey {
+    static let defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let nxt = nextValue()
+        if nxt.width > 0 && nxt.height > 0 {
+            value = nxt
+        }
+    }
+}
+
+private struct HeyApexTrackerOverlayRootView: View {
+    @ObservedObject var overlay: HeyApexTrackerOverlayController
+    @ObservedObject private var hudSync = HeyApexHudSync.shared
+    @ObservedObject private var themeObserver = PaceThemeObserver.shared
+
+    private var activeSkin: String { hudSync.counts.pillStyle.lowercased() }
+
+    private var isLiquidGlass: Bool { hudSync.isLiquidGlassActive }
+
+    private var isLightGlass: Bool {
+        if activeSkin == "clean" || activeSkin == "white" { return true }
+        if activeSkin == "midnight" || activeSkin == "black" || activeSkin == "apex" || activeSkin == "ember" || activeSkin == "dusk" || activeSkin == "outline" || activeSkin == "slate" {
+            return false
+        }
+        if isLiquidGlass { return false }
+        return hudSync.polarity.resolvesLight(paletteIsLight: Pace.isLight)
+    }
+
+    private var primaryInk: Color {
+        isLightGlass
+            ? Color(red: 17 / 255, green: 17 / 255, blue: 19 / 255)
+            : Color(red: 244 / 255, green: 245 / 255, blue: 247 / 255)
+    }
+
+    private var secondaryInk: Color {
+        isLightGlass
+            ? Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
+            : Color(red: 196 / 255, green: 200 / 255, blue: 208 / 255)
+    }
+
+    private var chipHoverFill: Color {
+        isLightGlass ? Color.black.opacity(0.065) : Color.white.opacity(0.10)
+    }
+
+    private var hairlineColor: Color {
+        isLightGlass ? Color.black.opacity(0.11) : Color.white.opacity(0.13)
+    }
+
+    var body: some View {
+        let _ = themeObserver.revision
+        Group {
+            if overlay.popoverOpen {
+                HeyApexTrackerPopover(
+                    tracker: hudSync.counts.tracker,
+                    isLight: isLightGlass,
+                    isLiquidGlass: isLiquidGlass,
+                    primaryInk: primaryInk,
+                    secondaryInk: secondaryInk,
+                    hairline: hairlineColor,
+                    chipHoverFill: chipHoverFill,
+                    onSendAction: { act, payload in
+                        HeyApexHudSync.shared.dispatchTrackerAction(act, payload: payload)
+                    },
+                    onOpenDestination: { act in
+                        overlay.closePopover()
+                        overlay.openDesktopDestination(act)
+                    },
+                    onClose: {
+                        overlay.closePopover()
+                    },
+                    onHoverChange: { _ in }
+                )
+                .padding(8)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: TrackerContentSizeKey.self, value: geo.size)
+                    }
+                )
+            } else if overlay.shouldShowMiniCapsule {
+                HeyApexLiveTimerCapsule(
+                    tracker: hudSync.counts.tracker,
+                    isLight: isLightGlass,
+                    isLiquidGlass: isLiquidGlass,
+                    primaryInk: primaryInk,
+                    secondaryInk: secondaryInk,
+                    hairline: hairlineColor,
+                    chipHoverFill: chipHoverFill,
+                    onExpand: {
+                        overlay.openPopover()
+                    },
+                    onAction: { act in
+                        _ = HeyApexHudSync.shared.dispatchTrackerAction(act)
+                    }
+                )
+                .padding(6)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: TrackerContentSizeKey.self, value: geo.size)
+                    }
+                )
+            }
+        }
+        .onPreferenceChange(TrackerContentSizeKey.self) { sz in
+            if sz.width > 10 && sz.height > 10 {
+                MainActor.assumeIsolated {
+                    overlay.updateMeasuredSize(NSSize(width: ceil(sz.width), height: ceil(sz.height)))
+                }
+            }
+        }
+    }
+}
+
+final class TrackerOverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    private var cmdDragStartMouse: NSPoint?
+    private var cmdDragStart: NSPoint?
     private var cmdDragging = false
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow {
             makeKey()
         }
+        if event.type == .keyDown, event.keyCode == 53 {
+            MainActor.assumeIsolated {
+                HeyApexTrackerOverlayController.shared.closePopover()
+            }
+            return
+        }
         if event.type == .leftMouseDown, event.modifierFlags.contains(.command) {
-            cmdDragStartMouse = NSEvent.mouseLocation
+            cmdDragStart = NSEvent.mouseLocation
             cmdDragging = false
             return
         }
-        if event.type == .leftMouseDragged, let start = cmdDragStartMouse {
+        if event.type == .leftMouseDragged, let start = cmdDragStart {
             let cur = NSEvent.mouseLocation
             if !cmdDragging, hypot(cur.x - start.x, cur.y - start.y) >= 3.0 {
                 cmdDragging = true
                 MainActor.assumeIsolated {
-                    FlowDictation.shared.pill.beginInteractiveDrag(at: start)
+                    HeyApexTrackerOverlayController.shared.beginInteractiveDrag(at: start)
                 }
             }
             if cmdDragging {
                 MainActor.assumeIsolated {
-                    FlowDictation.shared.pill.updateInteractiveDrag(to: cur)
+                    HeyApexTrackerOverlayController.shared.updateInteractiveDrag(to: cur)
                 }
                 return
             }
         }
-        if event.type == .leftMouseUp, cmdDragStartMouse != nil {
+        if event.type == .leftMouseUp, cmdDragStart != nil {
             let cur = NSEvent.mouseLocation
-            let wasDragging = cmdDragging
-            cmdDragStartMouse = nil
+            let was = cmdDragging
+            cmdDragStart = nil
             cmdDragging = false
-            if wasDragging {
+            if was {
                 MainActor.assumeIsolated {
-                    FlowDictation.shared.pill.endInteractiveDrag(at: cur)
+                    HeyApexTrackerOverlayController.shared.endInteractiveDrag(at: cur)
                 }
                 return
             }
+        }
+        super.sendEvent(event)
+    }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+@MainActor
+final class HeyApexTrackerOverlayController: ObservableObject {
+    static let shared = HeyApexTrackerOverlayController()
+
+    static let anchorDefaultsKey = "heyApexTrackerOverlayAnchor"
+    static let customNXKey = "heyApexTrackerCustomNX"
+    static let customNYKey = "heyApexTrackerCustomNY"
+    static let customSavedKey = "heyApexTrackerCustomSaved"
+
+    static let popoverEnvelope = NSSize(width: 352, height: 196)
+    static let capsuleEnvelope = NSSize(width: 318, height: 37)
+
+    private var measuredPopoverSize: NSSize = NSSize(width: 352, height: 196)
+    private var measuredCapsuleSize: NSSize = NSSize(width: 318, height: 37)
+
+    @Published private(set) var anchor: TrackerOverlayAnchor = {
+        if let raw = UserDefaults.standard.string(forKey: HeyApexTrackerOverlayController.anchorDefaultsKey),
+           let parsed = TrackerOverlayAnchor(rawValue: raw) {
+            return parsed
+        }
+        return .topRight
+    }()
+
+    @Published private(set) var popoverOpen: Bool = false
+    @Published private(set) var capsuleMinimizedForRun: Bool = false
+
+    private var panel: TrackerOverlayPanel?
+    private var countsCancellable: AnyCancellable?
+    private var dismissMonitors: [Any] = []
+    private var screenObserver: NSObjectProtocol?
+    private var openedAtMs: Int64 = 0
+    private var lastStartedAtMs: Int64 = 0
+    private var isDragging = false
+    private var dragStartMouse: NSPoint = .zero
+    private var dragStartOrigin: NSPoint = .zero
+
+    private init() {}
+
+    func bind() {
+        guard countsCancellable == nil else { return }
+        countsCancellable = HeyApexHudSync.shared.$counts
+            .sink { [weak self] next in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let trk = next.tracker
+                    if trk.running, trk.startedAtMs != self.lastStartedAtMs {
+                        self.lastStartedAtMs = trk.startedAtMs
+                        self.capsuleMinimizedForRun = false
+                    } else if !trk.running && !trk.paused {
+                        self.lastStartedAtMs = 0
+                        self.capsuleMinimizedForRun = false
+                    }
+                    self.syncWindow()
+                }
+            }
+        syncWindow()
+    }
+
+    var shouldShowMiniCapsule: Bool {
+        let trk = HeyApexHudSync.shared.counts.tracker
+        return (trk.running || trk.paused) && anchor != .railOnly && !capsuleMinimizedForRun
+    }
+
+    var isTopHalf: Bool {
+        switch anchor {
+        case .topRight, .topEye, .topLeft:
+            return true
+        case .bottomRight, .bottomLeft, .abovePill, .railOnly:
+            return false
+        case .custom:
+            let ny = UserDefaults.standard.double(forKey: Self.customNYKey)
+            return ny >= 0.5
+        }
+    }
+
+    func setAnchor(_ next: TrackerOverlayAnchor) {
+        anchor = next
+        UserDefaults.standard.set(next.rawValue, forKey: Self.anchorDefaultsKey)
+        if next != .railOnly {
+            capsuleMinimizedForRun = false
+        }
+        syncWindow()
+    }
+
+    func minimizeCapsuleToPillDot() {
+        capsuleMinimizedForRun = true
+        popoverOpen = false
+        syncPillHighlight()
+        syncWindow()
+    }
+
+    func togglePopover() {
+        if popoverOpen {
+            closePopover()
+        } else {
+            openPopover()
+        }
+    }
+
+    func openPopover() {
+        openedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        popoverOpen = true
+        syncPillHighlight()
+        syncWindow()
+    }
+
+    func closePopover() {
+        guard popoverOpen else { return }
+        popoverOpen = false
+        syncPillHighlight()
+        syncWindow()
+    }
+
+    private func syncPillHighlight() {
+        if FlowDictation.shared.pill.model.trackerPopoverOpen != popoverOpen {
+            FlowDictation.shared.pill.model.trackerPopoverOpen = popoverOpen
+        }
+    }
+
+    func openDesktopDestination(_ actionId: String) {
+        let sent = HeyApexHudSync.sendRailAction(actionId)
+        if sent {
+            NSRunningApplication.runningApplications(withBundleIdentifier: HeyApexHost.desktopBundleID)
+                .first?
+                .activate(options: [.activateAllWindows])
+            return
+        }
+        let deepLink = actionId == "launch:tracker-reports" ? "heyapex://timesheets" : "heyapex://tracker"
+        HeyApexHost.openDesktop(deepLink: deepLink)
+    }
+
+    private func ensurePanel() -> TrackerOverlayPanel {
+        if let panel { return panel }
+        let sz = popoverOpen ? Self.popoverEnvelope : Self.capsuleEnvelope
+        let view = FirstMouseHostingView(rootView: HeyApexTrackerOverlayRootView(overlay: self))
+        view.frame = NSRect(origin: .zero, size: sz)
+        let p = TrackerOverlayPanel(
+            contentRect: NSRect(origin: .zero, size: sz),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.level = .statusBar
+        p.ignoresMouseEvents = false
+        p.hidesOnDeactivate = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.contentView = view
+        panel = p
+        return p
+    }
+
+    private func activeEnvelopeSize() -> NSSize {
+        popoverOpen ? measuredPopoverSize : measuredCapsuleSize
+    }
+
+    func updateMeasuredSize(_ next: NSSize) {
+        if popoverOpen {
+            if abs(next.width - measuredPopoverSize.width) <= 1 && abs(next.height - measuredPopoverSize.height) <= 1 {
+                return
+            }
+            let prev = measuredPopoverSize
+            measuredPopoverSize = next
+            if isDragging, let panel {
+                let dy = isTopHalf ? (prev.height - next.height) : 0
+                panel.setFrame(NSRect(x: panel.frame.origin.x, y: panel.frame.origin.y + dy, width: next.width, height: next.height), display: true)
+                panel.contentView?.frame = NSRect(origin: .zero, size: next)
+                return
+            }
+        } else {
+            if abs(next.width - measuredCapsuleSize.width) <= 1 && abs(next.height - measuredCapsuleSize.height) <= 1 {
+                return
+            }
+            measuredCapsuleSize = next
+        }
+        syncWindow()
+    }
+
+    private func targetOrigin(for sz: NSSize, in area: NSRect) -> NSPoint {
+        let effectiveAnchor = (anchor == .railOnly && popoverOpen) ? .abovePill : anchor
+        switch effectiveAnchor {
+        case .topRight:
+            return NSPoint(x: area.maxX - sz.width - 10, y: area.maxY - sz.height - 6)
+        case .topEye:
+            return NSPoint(x: area.midX - sz.width / 2, y: area.maxY - sz.height - 4)
+        case .topLeft:
+            return NSPoint(x: area.minX + 10, y: area.maxY - sz.height - 6)
+        case .bottomRight:
+            return NSPoint(x: area.maxX - sz.width - 10, y: area.minY + 8)
+        case .bottomLeft:
+            return NSPoint(x: area.minX + 10, y: area.minY + 8)
+        case .abovePill, .railOnly:
+            return NSPoint(x: area.midX - sz.width / 2, y: area.minY + 42)
+        case .custom:
+            if UserDefaults.standard.bool(forKey: Self.customSavedKey) {
+                let nx = CGFloat(UserDefaults.standard.double(forKey: Self.customNXKey))
+                let ny = CGFloat(UserDefaults.standard.double(forKey: Self.customNYKey))
+                let x = min(max(area.minX + 6, area.minX + nx * max(1, area.width - sz.width)), area.maxX - sz.width - 6)
+                let y = min(max(area.minY + 6, area.minY + ny * max(1, area.height - sz.height)), area.maxY - sz.height - 6)
+                return NSPoint(x: x, y: y)
+            }
+            return NSPoint(x: area.maxX - sz.width - 10, y: area.maxY - sz.height - 6)
+        }
+    }
+
+    private func syncWindow() {
+        let visible = popoverOpen || shouldShowMiniCapsule
+        if !visible {
+            panel?.orderOut(nil)
+            removeDismissMonitors()
+            return
+        }
+        let p = ensurePanel()
+        let sz = activeEnvelopeSize()
+        if !isDragging {
+            let mouse = NSEvent.mouseLocation
+            let screen = p.screen
+                ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+                ?? NSScreen.main
+            if let area = screen?.visibleFrame {
+                let orig = targetOrigin(for: sz, in: area)
+                p.setFrame(NSRect(origin: orig, size: sz), display: true)
+                p.contentView?.frame = NSRect(origin: .zero, size: sz)
+            }
+        }
+        if !p.isVisible {
+            p.orderFrontRegardless()
+        }
+        if screenObserver == nil {
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.syncWindow()
+                }
+            }
+        }
+        if popoverOpen {
+            installDismissMonitors()
+        } else {
+            removeDismissMonitors()
+        }
+    }
+
+    private func installDismissMonitors() {
+        guard dismissMonitors.isEmpty else { return }
+        if let globalClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dismissIfClickedOutside()
+            }
+        }) {
+            dismissMonitors.append(globalClick)
+        }
+        if let localClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] ev in
+            MainActor.assumeIsolated {
+                self?.dismissIfClickedOutside()
+            }
+            return ev
+        }) {
+            dismissMonitors.append(localClick)
+        }
+    }
+
+    private func removeDismissMonitors() {
+        dismissMonitors.forEach { NSEvent.removeMonitor($0) }
+        dismissMonitors.removeAll()
+    }
+
+    private func dismissIfClickedOutside() {
+        guard popoverOpen, !isDragging, let panel, panel.isVisible else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if nowMs - openedAtMs < 240 { return }
+        let mouse = NSEvent.mouseLocation
+        if !NSMouseInRect(mouse, panel.frame, false) {
+            closePopover()
+        }
+    }
+
+    func beginInteractiveDrag(at mouse: NSPoint) {
+        guard let panel else { return }
+        isDragging = true
+        dragStartMouse = mouse
+        dragStartOrigin = panel.frame.origin
+    }
+
+    func updateInteractiveDrag(to mouse: NSPoint) {
+        guard let panel, isDragging else { return }
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panel.screen ?? NSScreen.main
+        let dx = mouse.x - dragStartMouse.x
+        let dy = mouse.y - dragStartMouse.y
+        var next = NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy)
+        if let area = screen?.visibleFrame {
+            next.x = min(max(area.minX + 4, next.x), area.maxX - panel.frame.width - 4)
+            next.y = min(max(area.minY + 4, next.y), area.maxY - panel.frame.height - 4)
+        }
+        panel.setFrameOrigin(next)
+    }
+
+    func endInteractiveDrag(at mouse: NSPoint) {
+        guard let panel else {
+            isDragging = false
+            return
+        }
+        updateInteractiveDrag(to: mouse)
+        isDragging = false
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panel.screen ?? NSScreen.main
+        guard let area = screen?.visibleFrame else { return }
+
+        let midX = panel.frame.midX
+        let topDist = abs(area.maxY - panel.frame.maxY)
+        let botDist = abs(panel.frame.minY - area.minY)
+        let leftDist = abs(panel.frame.minX - area.minX)
+        let rightDist = abs(area.maxX - panel.frame.maxX)
+        let centerDist = abs(midX - area.midX)
+
+        if topDist <= 42 && rightDist <= 90 {
+            setAnchor(.topRight)
+            return
+        }
+        if topDist <= 42 && leftDist <= 90 {
+            setAnchor(.topLeft)
+            return
+        }
+        if topDist <= 42 && centerDist <= 110 {
+            setAnchor(.topEye)
+            return
+        }
+        if botDist <= 56 && rightDist <= 90 {
+            setAnchor(.bottomRight)
+            return
+        }
+        if botDist <= 56 && leftDist <= 90 {
+            setAnchor(.bottomLeft)
+            return
+        }
+        if botDist <= 74 && centerDist <= 110 {
+            setAnchor(.abovePill)
+            return
+        }
+
+        let sz = panel.frame.size
+        let nx = Double((panel.frame.origin.x - area.minX) / max(1, area.width - sz.width))
+        let ny = Double((panel.frame.origin.y - area.minY) / max(1, area.height - sz.height))
+        UserDefaults.standard.set(min(max(0, nx), 1), forKey: Self.customNXKey)
+        UserDefaults.standard.set(min(max(0, ny), 1), forKey: Self.customNYKey)
+        UserDefaults.standard.set(true, forKey: Self.customSavedKey)
+        setAnchor(.custom)
+    }
+}
+
+// MARK: - Non-Activating First-Click Panel & Hosting View (Fixed Bottom Pill)
+
+final class FlowPillPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, !isKeyWindow {
+            makeKey()
         }
         super.sendEvent(event)
     }
@@ -4633,19 +5031,17 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 final class FlowPillController {
-    static let horizontalSize = NSSize(width: 560, height: 436)
-    static let verticalSize   = NSSize(width: 420, height: 500)
+    static let horizontalSize = NSSize(width: 560, height: 356)
+    static let verticalSize   = NSSize(width: 400, height: 460)
 
     static func size(for edge: FlowPillEdge) -> NSSize {
-        edge.isVertical ? verticalSize : horizontalSize
+        edge == .bottom ? horizontalSize : verticalSize
     }
 
     let model = FlowPillModel()
     private let bands: FlowAudioBands
     private let smoother = FlowLevelSmoother()
     private var panel: NSPanel?
-    private var dragStartMouse: NSPoint = .zero
-    private var dragStartOrigin: NSPoint = .zero
     private var mouseMonitors: [Any] = []
     private var screenObserver: NSObjectProtocol?
     private var polarityCancellable: AnyCancellable?
@@ -4660,6 +5056,7 @@ final class FlowPillController {
 
     init(bands: FlowAudioBands) {
         self.bands = bands
+        HeyApexTrackerOverlayController.shared.bind()
         polarityCancellable = HeyApexHudSync.shared.$polarity
             .dropFirst()
             .sink { [weak self] _ in
@@ -4720,6 +5117,7 @@ final class FlowPillController {
     private var noteHoursTask: Task<Void, Never>?
 
     func setEdge(_ edge: FlowPillEdge) {
+        guard edge != model.edge || panel == nil else { return }
         model.edge = edge
         model.tooltip = nil
         guard let panel else {
@@ -4731,117 +5129,6 @@ final class FlowPillController {
         place(panel, onMouseScreen: false)
         updateMouse()
         syncActiveMarker()
-    }
-
-    func beginInteractiveDrag(at mouse: NSPoint) {
-        guard let panel else { return }
-        unhoverTask?.cancel()
-        unhoverTask = nil
-        if model.edge.isVertical {
-            let oldMid = NSPoint(
-                x: model.edge == .left ? panel.frame.minX + 24 : panel.frame.maxX - 24,
-                y: panel.frame.midY
-            )
-            model.edge = .custom
-            let nextSize = Self.horizontalSize
-            panel.setContentSize(nextSize)
-            panel.contentView?.frame = NSRect(origin: .zero, size: nextSize)
-            panel.setFrameOrigin(NSPoint(x: oldMid.x - nextSize.width / 2, y: oldMid.y - 24))
-        }
-        model.isDragging = true
-        model.tooltip = nil
-        panel.ignoresMouseEvents = false
-        dragStartMouse = mouse
-        dragStartOrigin = panel.frame.origin
-    }
-
-    func updateInteractiveDrag(to mouse: NSPoint) {
-        guard let panel, model.isDragging else { return }
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panel.screen ?? NSScreen.main
-        let dx = mouse.x - dragStartMouse.x
-        let dy = mouse.y - dragStartMouse.y
-        var nextOrigin = NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy)
-        if let area = screen?.visibleFrame {
-            let pillVisualY = model.resolvedOpensDownward ? (nextOrigin.y + panel.frame.height - 22) : (nextOrigin.y + 22)
-            let clampedPillY = min(max(pillVisualY, area.minY + 18), area.maxY - 18)
-            nextOrigin.y += (clampedPillY - pillVisualY)
-            nextOrigin.x = min(max(nextOrigin.x, area.minX - panel.frame.width * 0.35), area.maxX - panel.frame.width * 0.65)
-        }
-        panel.setFrameOrigin(nextOrigin)
-    }
-
-    func endInteractiveDrag(at mouse: NSPoint) {
-        guard let panel else {
-            model.isDragging = false
-            return
-        }
-        updateInteractiveDrag(to: mouse)
-        model.isDragging = false
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panel.screen ?? NSScreen.main
-        guard let area = screen?.visibleFrame else {
-            updateMouse()
-            return
-        }
-
-        let snapBandY: CGFloat = 54
-        let nearTop = mouse.y >= area.maxY - snapBandY
-        let nearBottom = mouse.y <= area.minY + snapBandY
-        let nearLeft = mouse.x <= area.minX + 110
-        let nearRight = mouse.x >= area.maxX - 110
-        let nearCenter = abs(mouse.x - area.midX) <= 130
-
-        if nearTop && nearLeft {
-            FlowDictation.shared.pillEdge = .topLeft
-            return
-        }
-        if nearTop && nearRight {
-            FlowDictation.shared.pillEdge = .topRight
-            return
-        }
-        if nearTop && nearCenter {
-            FlowDictation.shared.pillEdge = .topEye
-            return
-        }
-        if nearBottom && nearLeft {
-            FlowDictation.shared.pillEdge = .bottomLeft
-            return
-        }
-        if nearBottom && nearRight {
-            FlowDictation.shared.pillEdge = .bottomRight
-            return
-        }
-        if nearBottom && nearCenter {
-            FlowDictation.shared.pillEdge = .bottom
-            return
-        }
-
-        let opensDown = mouse.y > area.midY
-        let col: Int = mouse.x < (area.minX + area.width * 0.28) ? -1 : (mouse.x > (area.maxX - area.width * 0.28) ? 1 : 0)
-        model.customOpensDownward = opensDown
-        model.customHorizontalColumn = col
-        UserDefaults.standard.set(opensDown, forKey: FlowPillModel.customTopDefaultsKey)
-        UserDefaults.standard.set(col, forKey: FlowPillModel.customColDefaultsKey)
-
-        let sz = Self.horizontalSize
-        let targetOriginX: CGFloat
-        if col < 0 {
-            targetOriginX = max(area.minX + 4, min(area.maxX - sz.width - 4, mouse.x - 90))
-        } else if col > 0 {
-            targetOriginX = max(area.minX + 4, min(area.maxX - sz.width - 4, mouse.x - sz.width + 90))
-        } else {
-            targetOriginX = max(area.minX - sz.width * 0.25, min(area.maxX - sz.width * 0.75, mouse.x - sz.width / 2))
-        }
-        let targetOriginY: CGFloat = opensDown
-            ? min(area.maxY - sz.height - 4, max(area.minY - sz.height + 60, mouse.y - sz.height + 22))
-            : max(area.minY + 2, min(area.maxY - 60, mouse.y - 22))
-
-        let nx = Double((targetOriginX - area.minX) / max(1, area.width - sz.width))
-        let ny = Double((targetOriginY - area.minY) / max(1, area.height - sz.height))
-        UserDefaults.standard.set(nx, forKey: FlowPillModel.customNXDefaultsKey)
-        UserDefaults.standard.set(ny, forKey: FlowPillModel.customNYDefaultsKey)
-        UserDefaults.standard.set(true, forKey: "flowPillCustomHasSaved")
-        FlowDictation.shared.pillEdge = .custom
-        setEdge(.custom)
     }
 
     func setEnabled(_ on: Bool) {
@@ -4879,7 +5166,7 @@ final class FlowPillController {
             stopWatchingMouse()
             model.hovered = false
             model.markPickerOpen = false
-            model.trackerPopoverOpen = false
+            HeyApexTrackerOverlayController.shared.closePopover()
             model.tooltip = nil
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
@@ -4947,9 +5234,6 @@ final class FlowPillController {
     }
 
     private func hotRects(_ frame: NSRect) -> [NSRect] {
-        if model.isDragging {
-            return [frame.insetBy(dx: -160, dy: -160)]
-        }
         let length: CGFloat
         let thickness: CGFloat
         if model.phase == .listening || model.phase == .locked || model.phase == .thinking {
@@ -4958,52 +5242,31 @@ final class FlowPillController {
         } else if model.noteStartedAt != nil {
             length = 190
             thickness = 46
-        } else if model.hovered || model.pinnedOpen || model.trackerPopoverOpen || HeyApexHudSync.shared.counts.pillPinnedOpen {
-            length = 392
-            thickness = 48
+        } else if model.hovered || model.pinnedOpen || HeyApexHudSync.shared.counts.pillPinnedOpen {
+            length = 382
+            thickness = 44
         } else {
-            length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 114 : 56
-            thickness = 40
+            length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 114 : 52
+            thickness = 36
         }
 
-        let liveTimerStripVisible = HeyApexHudSync.shared.counts.tracker.running || HeyApexHudSync.shared.counts.tracker.paused
-
         switch model.edge {
+        case .bottom:
+            var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
+            if model.markPickerOpen {
+                rects.append(NSRect(x: frame.midX - 184, y: frame.minY + 24, width: 368, height: 326))
+            }
+            if model.announcement != nil {
+                rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
+            }
+            return rects
         case .left, .right:
             let left = model.edge == .left
             let pillX = left ? frame.minX : frame.maxX - thickness
             var rects = [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
-            if model.markPickerOpen || model.trackerPopoverOpen {
-                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 374
-                rects.append(NSRect(x: pickerX, y: frame.midY - 190, width: 378, height: 384))
-            } else if liveTimerStripVisible {
-                let stripX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 320
-                rects.append(NSRect(x: stripX, y: frame.midY - 40, width: 324, height: 80))
-            }
-            return rects
-        default:
-            let col = model.resolvedHorizontalColumn
-            let opensDown = model.resolvedOpensDownward
-            func spanX(_ w: CGFloat) -> CGFloat {
-                if col < 0 { return frame.minX }
-                if col > 0 { return frame.maxX - w }
-                return frame.midX - w / 2
-            }
-            let pillY = opensDown ? (frame.maxY - thickness) : frame.minY
-            var rects = [NSRect(x: spanX(length + 12), y: pillY, width: length + 12, height: thickness)]
-            if model.markPickerOpen || model.trackerPopoverOpen {
-                let popH: CGFloat = 412
-                let popY = opensDown ? (frame.maxY - popH - 18) : (frame.minY + 18)
-                rects.append(NSRect(x: spanX(388), y: popY, width: 388, height: popH))
-            } else if liveTimerStripVisible {
-                let stripH: CGFloat = 68
-                let stripY = opensDown ? (frame.maxY - thickness - stripH + 8) : (frame.minY + 20)
-                rects.append(NSRect(x: spanX(380), y: stripY, width: 380, height: stripH))
-            }
-            if model.announcement != nil {
-                let annH: CGFloat = 112
-                let annY = opensDown ? (frame.maxY - thickness - annH) : (frame.minY + 38)
-                rects.append(NSRect(x: spanX(480), y: annY, width: 480, height: annH))
+            if model.markPickerOpen {
+                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 354
+                rects.append(NSRect(x: pickerX, y: frame.midY - 160, width: 358, height: 324))
             }
             return rects
         }
@@ -5025,10 +5288,8 @@ final class FlowPillController {
                 self.unhoverTask = nil
                 let mouse = NSEvent.mouseLocation
                 if let panel = self.panel, self.hotRects(panel.frame).contains(where: { NSMouseInRect(mouse, $0, false) }) { return }
-                if self.model.trackerPopoverOpen, self.panel?.isKeyWindow == true { return }
                 self.model.hovered = false
                 self.model.markPickerOpen = false
-                self.model.trackerPopoverOpen = false
                 self.model.tooltip = nil
                 self.panel?.ignoresMouseEvents = true
             }
@@ -5101,30 +5362,10 @@ final class FlowPillController {
         switch model.edge {
         case .bottom:
             panel.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.minY + 2))
-        case .bottomLeft:
-            panel.setFrameOrigin(NSPoint(x: area.minX + 6, y: area.minY + 2))
-        case .bottomRight:
-            panel.setFrameOrigin(NSPoint(x: area.maxX - size.width - 6, y: area.minY + 2))
-        case .topEye:
-            panel.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.maxY - size.height - 6))
-        case .topLeft:
-            panel.setFrameOrigin(NSPoint(x: area.minX + 6, y: area.maxY - size.height - 6))
-        case .topRight:
-            panel.setFrameOrigin(NSPoint(x: area.maxX - size.width - 6, y: area.maxY - size.height - 6))
         case .left:
             panel.setFrameOrigin(NSPoint(x: area.minX + 4, y: area.midY - size.height / 2))
         case .right:
             panel.setFrameOrigin(NSPoint(x: area.maxX - size.width - 4, y: area.midY - size.height / 2))
-        case .custom:
-            if UserDefaults.standard.bool(forKey: "flowPillCustomHasSaved") {
-                let nx = CGFloat(UserDefaults.standard.double(forKey: FlowPillModel.customNXDefaultsKey))
-                let ny = CGFloat(UserDefaults.standard.double(forKey: FlowPillModel.customNYDefaultsKey))
-                let x = area.minX + nx * max(1, area.width - size.width)
-                let y = area.minY + ny * max(1, area.height - size.height)
-                panel.setFrameOrigin(NSPoint(x: x, y: y))
-            } else {
-                panel.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.minY + 2))
-            }
         }
     }
 }

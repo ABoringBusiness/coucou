@@ -85,11 +85,11 @@ struct HeyApexPillTests {
         check(pillSrc.contains("static let symmetricWingWidth: CGFloat = 164"), "FlowPill uses equal 164pt 5-control symmetric left and right wings so center mark never shifts off-center on hover")
         check(pillSrc.contains("HeyApexMarkPickerPopover"), "FlowPill shows live 25-animation hover picker popover over center mark")
         check(pillSrc.contains("HeyApexTrackerPopover"), "FlowPill shows inline Liquid-Glass TopTracker control deck popover")
-        check(pillSrc.contains("HeyApexLiveTimerCapsule"), "FlowPill shows live running timer capsule above the pill")
+        check(pillSrc.contains("HeyApexLiveTimerCapsule"), "FlowPill shows live running timer capsule")
         check(pillSrc.contains("case tracker"), "ElectronRailGlyph includes 1:1 tracker stopwatch icon")
-        check(pillSrc.contains("case topEye") && pillSrc.contains("case topRight") && pillSrc.contains("case topLeft") && pillSrc.contains("case bottomRight") && pillSrc.contains("case bottomLeft") && pillSrc.contains("case custom"), "FlowPillEdge supports Top HeyApex Eye, all 4 corners, edges, and free drag position")
-        check(pillSrc.contains("FlowPillDragGrip") && pillSrc.contains("beginInteractiveDrag"), "FlowPill supports smooth screen-coordinate drag-and-snap repositioning")
-        check(pillSrc.contains("locationPickerBar"), "HeyApexTrackerPopover provides 1-click screen anchor location picker")
+        check(pillSrc.contains("enum FlowPillEdge: String, CaseIterable, Identifiable {\n    case bottom, left, right"), "Bottom FlowPillEdge stays locked to bottom/left/right and never moves the bottom pill to top corners")
+        check(pillSrc.contains("enum TrackerOverlayAnchor") && pillSrc.contains("final class HeyApexTrackerOverlayController") && pillSrc.contains("case railOnly"), "Detached HeyApexTrackerOverlayController moves ONLY the time-tracking piece across Top Right, Top Eye, corners, free drag, or Pill Dot Only")
+        check(pillSrc.contains("FlowPillDragGrip") && pillSrc.contains("dismissIfClickedOutside"), "Detached tracker overlay supports drag repositioning and outside-click auto-dismiss")
         for expectedMark in [
             "case vesper = \"vesper\"",
             "case nova = \"nova\"",

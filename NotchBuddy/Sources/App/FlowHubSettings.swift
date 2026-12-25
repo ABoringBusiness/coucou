@@ -36,11 +36,25 @@ struct HubSettingsPage: View {
                     }
                 }
                 HubDivider()
-                HubRow(title: String(localized: "flow.edge"), detail: "Dock at Top HeyApex Eye, any screen corner, left/right edge, or drag the pill/timer grip anywhere") {
+                HubRow(title: String(localized: "flow.edge")) {
                     Picker("", selection: $flow.pillEdge) {
-                        ForEach(FlowPillEdge.presetCases) { Text($0.label).tag($0) }
-                        if flow.pillEdge == .custom {
-                            Text(FlowPillEdge.custom.label).tag(FlowPillEdge.custom)
+                        ForEach(FlowPillEdge.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                HubDivider()
+                HubRow(title: "Time tracker widget location", detail: "Moves ONLY the floating timer/control card (bottom pill stays anchored)") {
+                    Picker("", selection: Binding(
+                        get: { HeyApexTrackerOverlayController.shared.anchor },
+                        set: { HeyApexTrackerOverlayController.shared.setAnchor($0) }
+                    )) {
+                        ForEach(TrackerOverlayAnchor.presetCases) { loc in
+                            Text(verbatim: loc.label).tag(loc)
+                        }
+                        if HeyApexTrackerOverlayController.shared.anchor == .custom {
+                            Text(verbatim: TrackerOverlayAnchor.custom.label).tag(TrackerOverlayAnchor.custom)
                         }
                     }
                     .pickerStyle(.menu)
