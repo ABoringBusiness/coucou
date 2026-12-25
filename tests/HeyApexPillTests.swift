@@ -82,8 +82,11 @@ struct HeyApexPillTests {
         check(pillSrc.contains("static let unifiedRadius: CGFloat = 9"), "FlowPill uses crisp 9pt squared-rounded continuous corners")
         check(pillSrc.contains("static let restingHeight: CGFloat = 26"), "FlowPill uses compact 26pt resting height")
         check(pillSrc.contains("static let railHeight: CGFloat = 32"), "FlowPill uses compact 32pt open-rail hover height with tight 5pt side padding")
-        check(pillSrc.contains("static let symmetricWingWidth: CGFloat = 138"), "FlowPill uses equal 138pt left and right wings so center mark never shifts off-center on hover")
+        check(pillSrc.contains("static let symmetricWingWidth: CGFloat = 164"), "FlowPill uses equal 164pt 5-control symmetric left and right wings so center mark never shifts off-center on hover")
         check(pillSrc.contains("HeyApexMarkPickerPopover"), "FlowPill shows live 25-animation hover picker popover over center mark")
+        check(pillSrc.contains("HeyApexTrackerPopover"), "FlowPill shows inline Liquid-Glass TopTracker control deck popover")
+        check(pillSrc.contains("HeyApexLiveTimerCapsule"), "FlowPill shows live running timer capsule above the pill")
+        check(pillSrc.contains("case tracker"), "ElectronRailGlyph includes 1:1 tracker stopwatch icon")
         for expectedMark in [
             "case vesper = \"vesper\"",
             "case nova = \"nova\"",

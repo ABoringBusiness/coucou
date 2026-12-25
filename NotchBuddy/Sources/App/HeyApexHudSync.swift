@@ -50,6 +50,33 @@ struct HeyApexAppPermSnapshot: Equatable, Sendable {
     var screen: Bool? = nil
 }
 
+struct HeyApexTrackerProjectItem: Equatable, Sendable, Identifiable {
+    var id: String
+    var name: String
+    var billable: Bool = true
+}
+
+struct HeyApexBridgedTrackerState: Equatable, Sendable {
+    var running: Bool = false
+    var paused: Bool = false
+    var idleStopped: Bool = false
+    var idleStoppedAtMs: Int64 = 0
+    var startedAtMs: Int64 = 0
+    var todayMs: Int64 = 0
+    var projectId: String = ""
+    var projectName: String = ""
+    var task: String = ""
+    var issueKey: String = ""
+    var billable: Bool = true
+    var activityPct: Int = 0
+    var shotsEnabled: Bool = false
+    var shotIntervalMin: Double = 3.0
+    var blurFrames: Bool = false
+    var snoozedUntilMs: Int64 = 0
+    var projects: [HeyApexTrackerProjectItem] = []
+    var recentTasks: [String] = []
+}
+
 struct HeyApexRailCounts: Equatable, Sendable {
     var sessions: Int = 0
     var board: Int = 0
@@ -58,6 +85,7 @@ struct HeyApexRailCounts: Equatable, Sendable {
     var restNeedsAttention: Bool = false
     var orcaHeadline: String? = nil
     var desktopPerms = HeyApexAppPermSnapshot()
+    var tracker = HeyApexBridgedTrackerState()
     var electronSceneActive: Bool = false
     var restStyle: String = "mark"
     var pillFill: String = "solid"
@@ -550,6 +578,37 @@ final class HeyApexHudSync: ObservableObject {
                 screen: perms["screen"] as? Bool
             )
         }
+        if let trk = json["tracker"] as? [String: Any] {
+            var parsed = HeyApexBridgedTrackerState()
+            parsed.running = (trk["running"] as? Bool) ?? false
+            parsed.paused = (trk["paused"] as? Bool) ?? false
+            parsed.idleStopped = (trk["idleStopped"] as? Bool) ?? false
+            if let v = trk["idleStoppedAtMs"] as? NSNumber { parsed.idleStoppedAtMs = v.int64Value }
+            if let v = trk["startedAtMs"] as? NSNumber { parsed.startedAtMs = v.int64Value }
+            if let v = trk["todayMs"] as? NSNumber { parsed.todayMs = v.int64Value }
+            parsed.projectId = (trk["projectId"] as? String) ?? ""
+            parsed.projectName = (trk["projectName"] as? String) ?? ""
+            parsed.task = (trk["task"] as? String) ?? ""
+            parsed.issueKey = (trk["issueKey"] as? String) ?? ""
+            parsed.billable = (trk["billable"] as? Bool) ?? true
+            if let v = trk["activityPct"] as? NSNumber { parsed.activityPct = max(0, min(100, v.intValue)) }
+            parsed.shotsEnabled = (trk["shotsEnabled"] as? Bool) ?? false
+            if let v = trk["shotIntervalMin"] as? NSNumber { parsed.shotIntervalMin = max(0.5, v.doubleValue) }
+            parsed.blurFrames = (trk["blurFrames"] as? Bool) ?? false
+            if let v = trk["snoozedUntilMs"] as? NSNumber { parsed.snoozedUntilMs = v.int64Value }
+            if let rawProjs = trk["projects"] as? [[String: Any]] {
+                parsed.projects = rawProjs.compactMap { item in
+                    guard let id = item["id"] as? String, !id.isEmpty else { return nil }
+                    let name = (item["name"] as? String) ?? "Project"
+                    let bill = (item["billable"] as? Bool) ?? true
+                    return HeyApexTrackerProjectItem(id: id, name: name, billable: bill)
+                }
+            }
+            if let rawRecent = trk["recentTasks"] as? [String] {
+                parsed.recentTasks = rawRecent.filter { !$0.isEmpty }
+            }
+            nextCounts.tracker = parsed
+        }
         if nextCounts != counts {
             counts = nextCounts
         }
@@ -718,16 +777,19 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
-    static func sendRailAction(_ actionId: String) -> Bool {
+    static func sendRailAction(_ actionId: String, payload: [String: Any]? = nil) -> Bool {
         guard HeyApexHost.isDesktopRunning else { return false }
         let dir = actionRequestURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let payload: [String: Any] = [
+        var envelope: [String: Any] = [
             "id": UUID().uuidString,
             "action": actionId,
             "atMs": Int64(Date().timeIntervalSince1970 * 1000)
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return false }
+        if let payload, !payload.isEmpty {
+            envelope["payload"] = payload
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: envelope) else { return false }
         do {
             try data.write(to: actionRequestURL, options: .atomic)
             return true

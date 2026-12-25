@@ -322,6 +322,7 @@ final class FlowPillModel: ObservableObject {
         }
     }
     @Published var markPickerOpen = false
+    @Published var trackerPopoverOpen = false
     @Published var tooltip: String?
     @Published var announcement: FlowAnnouncement?
     @Published var keyLabel = "Option ⌥"
@@ -1705,6 +1706,7 @@ enum ElectronRailGlyph: CaseIterable {
     case board
     case approvals
     case dispatch
+    case tracker
     case dictate
     case ask
     case meeting
@@ -1776,6 +1778,17 @@ struct ElectronRailIconView: View {
                 context.stroke(arrow, with: .color(color), style: stroke)
                 let node = CGRect(x: 17 * s, y: 10 * s, width: 4 * s, height: 4 * s)
                 context.stroke(Path(ellipseIn: node), with: .color(color), style: stroke)
+
+            case .tracker:
+                let dial = CGRect(x: 4.6 * s, y: 5.6 * s, width: 14.8 * s, height: 14.8 * s)
+                context.stroke(Path(ellipseIn: dial), with: .color(color), style: stroke)
+                var hands = Path()
+                hands.move(to: CGPoint(x: 12 * s, y: 9.2 * s))
+                hands.addLine(to: CGPoint(x: 12 * s, y: 13 * s))
+                hands.addLine(to: CGPoint(x: 14.4 * s, y: 14.6 * s))
+                hands.move(to: CGPoint(x: 9.5 * s, y: 3 * s))
+                hands.addLine(to: CGPoint(x: 14.5 * s, y: 3 * s))
+                context.stroke(hands, with: .color(color), style: stroke)
 
             case .dictate:
                 let mic = CGRect(x: 9 * s, y: 3 * s, width: 6 * s, height: 11 * s)
@@ -1961,6 +1974,7 @@ struct FlowPillView: View {
     @State private var hoveredControlID: String? = nil
     @State private var markHovered: Bool = false
     @State private var pickerCardHovered: Bool = false
+    @State private var trackerCardHovered: Bool = false
     @State private var pickerCloseTask: Task<Void, Never>? = nil
     let bands: FlowAudioBands
     let smoother: FlowLevelSmoother
@@ -1971,7 +1985,7 @@ struct FlowPillView: View {
     static let restingHeight: CGFloat = 26
     static let railHeight: CGFloat = 32
     static let liveHeight: CGFloat = 32
-    static let symmetricWingWidth: CGFloat = 138
+    static let symmetricWingWidth: CGFloat = 164
 
     enum Look: Equatable {
         case resting, toolbar, note, live, handsFree, message
@@ -2175,28 +2189,31 @@ struct FlowPillView: View {
 
     private var hasActiveBubble: Bool {
         if model.announcement != nil { return true }
+        if model.trackerPopoverOpen { return true }
         if model.markPickerOpen && look == .toolbar { return true }
         if (model.tooltip ?? (vertical ? messageText : nil)) != nil { return true }
+        if hudSync.counts.tracker.running || hudSync.counts.tracker.paused { return true }
         return false
     }
 
     @ViewBuilder private var bubbleWithNeck: some View {
+        let widePopover = model.markPickerOpen || model.trackerPopoverOpen
         if isLiquidGlass && hasActiveBubble {
             switch model.edge {
             case .bottom:
                 VStack(spacing: -2) {
                     bubble
-                    LiquidGlassMetaballNeck(vertical: false, wide: model.markPickerOpen)
+                    LiquidGlassMetaballNeck(vertical: false, wide: widePopover)
                 }
             case .left:
                 HStack(spacing: -2) {
-                    LiquidGlassMetaballNeck(vertical: true, wide: model.markPickerOpen)
+                    LiquidGlassMetaballNeck(vertical: true, wide: widePopover)
                     bubble
                 }
             case .right:
                 HStack(spacing: -2) {
                     bubble
-                    LiquidGlassMetaballNeck(vertical: true, wide: model.markPickerOpen)
+                    LiquidGlassMetaballNeck(vertical: true, wide: widePopover)
                 }
             }
         } else {
@@ -2233,6 +2250,7 @@ struct FlowPillView: View {
         .frame(width: size.width, height: size.height)
         .animation(.spring(response: 0.26, dampingFraction: 0.86), value: model.announcement)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: model.markPickerOpen)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: model.trackerPopoverOpen)
         .animation(.easeOut(duration: 0.14), value: model.tooltip)
         .onChange(of: model.hovered) { _, isHovered in
             if !isHovered {
@@ -2272,6 +2290,32 @@ struct FlowPillView: View {
                 hairline: borderLine,
                 act: { model.announcementAction?() },
                 dismiss: { model.dismissAnnouncement?() }
+            )
+            .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
+        } else if model.trackerPopoverOpen {
+            HeyApexTrackerPopover(
+                tracker: hudSync.counts.tracker,
+                isLight: isLightGlass,
+                isLiquidGlass: isLiquidGlass,
+                primaryInk: primaryInk,
+                secondaryInk: secondaryInk,
+                hairline: hairlineColor,
+                chipHoverFill: chipHoverFill,
+                onSendAction: { act, payload in
+                    if !HeyApexHudSync.sendRailAction(act, payload: payload) {
+                        HeyApexHost.openDesktop(deepLink: "heyapex://tracker")
+                    }
+                },
+                onOpenDestination: { act in
+                    model.trackerPopoverOpen = false
+                    triggerRailAction(act)
+                },
+                onClose: {
+                    model.trackerPopoverOpen = false
+                },
+                onHoverChange: { inside in
+                    trackerCardHovered = inside
+                }
             )
             .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         } else if model.markPickerOpen && look == .toolbar {
@@ -2334,6 +2378,25 @@ struct FlowPillView: View {
                 )
                 .fixedSize()
                 .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
+        } else if hudSync.counts.tracker.running || hudSync.counts.tracker.paused {
+            HeyApexLiveTimerCapsule(
+                tracker: hudSync.counts.tracker,
+                isLight: isLightGlass,
+                isLiquidGlass: isLiquidGlass,
+                primaryInk: primaryInk,
+                secondaryInk: secondaryInk,
+                hairline: hairlineColor,
+                chipHoverFill: chipHoverFill,
+                onExpand: {
+                    model.markPickerOpen = false
+                    model.tooltip = nil
+                    model.trackerPopoverOpen = true
+                },
+                onAction: { act in
+                    _ = HeyApexHudSync.sendRailAction(act)
+                }
+            )
+            .transition(.scale(scale: 0.94, anchor: bubbleAnchor).combined(with: .opacity))
         }
     }
 
@@ -2502,6 +2565,19 @@ struct FlowPillView: View {
         }
         Divider()
         Button("See & Ask Screen (⌃⌥)") { triggerRailAction("launch:ask") }
+        Button(hudSync.counts.tracker.running ? "Stop Time Tracker (⌘⇧.)" : "Start / Open Time Tracker (⌥T)") {
+            if HeyApexHost.isDesktopRunning {
+                model.trackerPopoverOpen.toggle()
+            } else {
+                triggerRailAction("launch:tracker")
+            }
+        }
+        Button(hudSync.counts.tracker.blurFrames ? "Screenshot Blur: On (⌘⇧B)" : "Screenshot Blur: Off (⌘⇧B)") {
+            _ = HeyApexHudSync.sendRailAction("tracker:blur:toggle")
+        }
+        Button("Add Manual Time…") {
+            triggerRailAction("launch:tracker-manual")
+        }
         Button("Dictate Hands-Free") { model.dictate?() }
         Button(model.noteStartedAt == nil ? "Start Meeting Note (⌘⇧M)" : "Stop Meeting Note") {
             if model.noteStartedAt != nil || NoteTaker.shared.isRecording {
@@ -2617,6 +2693,17 @@ struct FlowPillView: View {
                     railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
                         triggerRailAction("launch:dispatch")
                     }
+                    railControl(
+                        id: "tracker",
+                        glyph: .tracker,
+                        label: "Time tracker",
+                        tip: "⌥T",
+                        count: 0,
+                        warn: false,
+                        liveStatus: hudSync.counts.tracker.running ? .running : (hudSync.counts.tracker.paused ? .paused : .none)
+                    ) {
+                        toggleTrackerDeck()
+                    }
                     railSeparator(verticalBar: false)
                     centerMarkButton(warn: restWarn)
                     railSeparator(verticalBar: false)
@@ -2666,6 +2753,18 @@ struct FlowPillView: View {
                         Spacer(minLength: 0)
                         railControl(id: "dispatch", glyph: .dispatch, label: "Dispatch agent", tip: "⌥D", count: 0, warn: false) {
                             triggerRailAction("launch:dispatch")
+                        }
+                        Spacer(minLength: 0)
+                        railControl(
+                            id: "tracker",
+                            glyph: .tracker,
+                            label: "Time tracker",
+                            tip: "⌥T",
+                            count: 0,
+                            warn: false,
+                            liveStatus: hudSync.counts.tracker.running ? .running : (hudSync.counts.tracker.paused ? .paused : .none)
+                        ) {
+                            toggleTrackerDeck()
                         }
                         Spacer(minLength: 0)
                         railSeparator(verticalBar: true)
@@ -2770,6 +2869,7 @@ struct FlowPillView: View {
                 pickerCloseTask?.cancel()
                 pickerCloseTask = nil
                 model.tooltip = nil
+                if model.trackerPopoverOpen { model.trackerPopoverOpen = false }
                 if !model.markPickerOpen { model.markPickerOpen = true }
             } else {
                 schedulePickerCloseIfNeeded()
@@ -2787,6 +2887,20 @@ struct FlowPillView: View {
         .accessibilityLabel(label)
     }
 
+    private enum RailLiveStatus {
+        case none, running, paused
+    }
+
+    private func toggleTrackerDeck() {
+        model.tooltip = nil
+        model.markPickerOpen = false
+        if HeyApexHost.isDesktopRunning {
+            model.trackerPopoverOpen.toggle()
+        } else {
+            triggerRailAction("launch:tracker")
+        }
+    }
+
     private func railControl(
         id: String,
         glyph: ElectronRailGlyph,
@@ -2794,24 +2908,29 @@ struct FlowPillView: View {
         tip: String,
         count: Int,
         warn: Bool,
+        liveStatus: RailLiveStatus = .none,
         action: @escaping () -> Void
     ) -> some View {
         let isHovered = hoveredControlID == id
+        let activeHighlight = id == "tracker" && (model.trackerPopoverOpen || liveStatus == .running)
         let tipString = "\(label)  \(tip)"
+        let iconTint: Color = liveStatus == .running
+            ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+            : primaryInk.opacity(isHovered || activeHighlight ? 1.0 : 0.82)
         return Button(action: action) {
             let tile = RoundedRectangle(cornerRadius: 6, style: .continuous)
             ZStack {
-                if isLiquidGlass && isHovered {
+                if isLiquidGlass && (isHovered || activeHighlight) {
                     LiquidGlassLensTile(cornerRadius: 6, active: true)
                 } else {
                     tile
-                        .fill(isHovered ? chipHoverFill : Color.clear)
+                        .fill((isHovered || model.trackerPopoverOpen && id == "tracker") ? chipHoverFill : Color.clear)
                     tile
-                        .strokeBorder(isHovered ? hairlineColor : Color.clear, lineWidth: 1)
+                        .strokeBorder((isHovered || model.trackerPopoverOpen && id == "tracker") ? hairlineColor : Color.clear, lineWidth: 1)
                 }
                 ElectronRailIconView(
                     glyph: glyph,
-                    color: primaryInk.opacity(isHovered ? 1.0 : 0.82),
+                    color: iconTint,
                     size: 14.5
                 )
             }
@@ -2820,6 +2939,15 @@ struct FlowPillView: View {
                 if count > 0 {
                     pillBadge(count: count, warn: warn)
                         .offset(x: 2, y: -2)
+                } else if liveStatus != .none {
+                    Circle()
+                        .fill(
+                            liveStatus == .running
+                                ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+                                : Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
+                        )
+                        .frame(width: 5.5, height: 5.5)
+                        .offset(x: 0.5, y: 0.5)
                 }
             }
             .contentShape(Rectangle())
@@ -2829,7 +2957,9 @@ struct FlowPillView: View {
         .onHover { inside in
             if inside {
                 hoveredControlID = id
-                model.tooltip = tipString
+                if !model.trackerPopoverOpen {
+                    model.tooltip = tipString
+                }
             } else {
                 if hoveredControlID == id { hoveredControlID = nil }
                 if model.tooltip == tipString { model.tooltip = nil }
@@ -2872,6 +3002,9 @@ struct FlowPillView: View {
         case "launch:board":     deepLink = "heyapex://board"
         case "launch:approvals": deepLink = "heyapex://approvals"
         case "launch:dispatch":  deepLink = "heyapex://agents"
+        case "launch:tracker":   deepLink = "heyapex://tracker"
+        case "launch:tracker-manual": deepLink = "heyapex://tracker"
+        case "launch:tracker-reports": deepLink = "heyapex://timesheets"
         case "launch:ask":       deepLink = "heyapex://ask/review"
         case "launch:meeting":   deepLink = "heyapex://meetings"
         case "launch:screen":    deepLink = "heyapex://quick-capture"
@@ -3380,6 +3513,569 @@ private struct HeyApexMarkPickerPopover: View {
     }
 }
 
+private enum HeyApexTrackerClockFmt {
+    static func hhmmss(from startMs: Int64, now: Date) -> String {
+        guard startMs > 0 else { return "00:00:00" }
+        let sec = max(0, Int(now.timeIntervalSince1970 - Double(startMs) / 1000.0))
+        let h = sec / 3600
+        let m = (sec % 3600) / 60
+        let s = sec % 60
+        return String(format: "%02d:%02d:%02d", h, m, s)
+    }
+
+    static func shortDuration(ms: Int64) -> String {
+        let totalMin = max(0, Int(ms / 60_000))
+        let h = totalMin / 60
+        let m = totalMin % 60
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+    }
+}
+
+private struct HeyApexLiveTimerCapsule: View {
+    let tracker: HeyApexBridgedTrackerState
+    let isLight: Bool
+    var isLiquidGlass: Bool = false
+    let primaryInk: Color
+    let secondaryInk: Color
+    let hairline: Color
+    let chipHoverFill: Color
+    let onExpand: () -> Void
+    let onAction: (String) -> Void
+
+    var body: some View {
+        let shape = CssStadiumShape(maxRadius: 11)
+        let mint = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+        let amber = Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
+        let coral = Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255)
+
+        HStack(spacing: 6) {
+            Button(action: onExpand) {
+                HStack(spacing: 5.5) {
+                    Circle()
+                        .fill(tracker.running ? mint : amber)
+                        .frame(width: 6, height: 6)
+                    if tracker.running && tracker.startedAtMs > 0 {
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text(HeyApexTrackerClockFmt.hhmmss(from: tracker.startedAtMs, now: ctx.date))
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundColor(primaryInk)
+                        }
+                    } else {
+                        Text("Paused")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(amber)
+                    }
+                    let summary = [tracker.issueKey, tracker.projectName, tracker.task]
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .first { !$0.isEmpty } ?? "Session"
+                    Text("· \(summary)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(secondaryInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: 124, alignment: .leading)
+                    if tracker.running {
+                        Text("\(tracker.activityPct)%")
+                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(mint)
+                            .padding(.horizontal, 4.5)
+                            .frame(height: 15)
+                            .background(Capsule().fill(mint.opacity(0.16)))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onAction(tracker.running ? "tracker:pause" : "tracker:resume")
+            } label: {
+                Image(systemName: tracker.running ? "pause.fill" : "play.fill")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundColor(primaryInk)
+                    .frame(width: 19, height: 19)
+                    .background(Circle().fill(chipHoverFill))
+            }
+            .buttonStyle(.plain)
+            .help(tracker.running ? "Pause timer (⌘⇧,)" : "Resume timer (⌘⇧,)")
+
+            Button {
+                onAction("tracker:stop")
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(coral)
+                    .frame(width: 19, height: 19)
+                    .background(Circle().fill(coral.opacity(0.15)))
+            }
+            .buttonStyle(.plain)
+            .help("Stop timer (⌘⇧.)")
+
+            Button {
+                onAction("tracker:blur:toggle")
+            } label: {
+                Image(systemName: tracker.blurFrames ? "eye.slash.fill" : "eye")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundColor(tracker.blurFrames ? mint : secondaryInk)
+                    .frame(width: 19, height: 19)
+                    .background(Circle().fill(tracker.blurFrames ? mint.opacity(0.16) : chipHoverFill))
+            }
+            .buttonStyle(.plain)
+            .help(tracker.blurFrames ? "Screenshot blur ON (⌘⇧B)" : "Screenshot blur OFF (⌘⇧B)")
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 6)
+        .frame(height: 25)
+        .background(
+            Group {
+                if isLiquidGlass {
+                    LiquidGlassSurfaceFill(shape: shape, tintOpacity: 0.32, elevated: true)
+                } else {
+                    shape.fill(
+                        isLight
+                            ? Color.white.opacity(0.97)
+                            : Color(red: 13 / 255, green: 14 / 255, blue: 18 / 255).opacity(0.95)
+                    )
+                }
+            }
+            .shadow(color: .black.opacity(isLight ? 0.14 : 0.44), radius: 10, y: 3)
+        )
+        .overlay(
+            Group {
+                if isLiquidGlass {
+                    LiquidGlassBezelOverlay(shape: shape, prominent: false)
+                } else {
+                    shape.strokeBorder(hairline, lineWidth: 1)
+                }
+            }
+        )
+        .fixedSize()
+    }
+}
+
+private struct HeyApexTrackerPopover: View {
+    let tracker: HeyApexBridgedTrackerState
+    let isLight: Bool
+    var isLiquidGlass: Bool = false
+    let primaryInk: Color
+    let secondaryInk: Color
+    let hairline: Color
+    let chipHoverFill: Color
+    let onSendAction: (String, [String: Any]?) -> Void
+    let onOpenDestination: (String) -> Void
+    let onClose: () -> Void
+    let onHoverChange: (Bool) -> Void
+
+    @State private var taskDraft: String = ""
+    @State private var selectedProjectId: String = ""
+    @State private var billableDraft: Bool = true
+    @FocusState private var taskFocused: Bool
+
+    private static let cardWidth: CGFloat = 336
+    private let intervals: [Double] = [1, 3, 5, 10, 15]
+
+    private var mint: Color { Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255) }
+    private var amber: Color { Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255) }
+    private var coral: Color { Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255) }
+
+    private var snoozeRemainingMin: Int {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard tracker.snoozedUntilMs > nowMs else { return 0 }
+        return max(1, Int(ceil(Double(tracker.snoozedUntilMs - nowMs) / 60_000.0)))
+    }
+
+    private func nextInterval() -> Double {
+        if let idx = intervals.firstIndex(where: { abs($0 - tracker.shotIntervalMin) < 0.25 }) {
+            return intervals[(idx + 1) % intervals.count]
+        }
+        return 5
+    }
+
+    private func formatInterval(_ v: Double) -> String {
+        v < 1 ? "\(Int(round(v * 60)))s" : "\(Int(round(v)))m"
+    }
+
+    private func startFromDraft() {
+        let desc = taskDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = !selectedProjectId.isEmpty ? selectedProjectId : tracker.projectId
+        var payload: [String: Any] = [
+            "billable": billableDraft
+        ]
+        if !desc.isEmpty { payload["description"] = desc }
+        if !pid.isEmpty { payload["projectId"] = pid }
+        onSendAction("tracker:start", payload)
+    }
+
+    var body: some View {
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(tracker.running ? mint : (tracker.paused ? amber : secondaryInk.opacity(0.45)))
+                    .frame(width: 7, height: 7)
+                if tracker.running && tracker.startedAtMs > 0 {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(HeyApexTrackerClockFmt.hhmmss(from: tracker.startedAtMs, now: ctx.date))
+                            .font(.system(size: 15, weight: .bold).monospacedDigit())
+                            .foregroundColor(primaryInk)
+                    }
+                } else {
+                    Text(tracker.paused ? "Paused" : "Time Tracker")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(tracker.paused ? amber : primaryInk)
+                }
+                if tracker.running {
+                    Text("\(tracker.activityPct)% active")
+                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(mint)
+                        .padding(.horizontal, 6)
+                        .frame(height: 17)
+                        .background(Capsule().fill(mint.opacity(0.15)))
+                }
+                Spacer(minLength: 4)
+                Text("Today \(HeyApexTrackerClockFmt.shortDuration(ms: tracker.todayMs))")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundColor(secondaryInk)
+                Button {
+                    billableDraft.toggle()
+                    onSendAction("tracker:billable:toggle", nil)
+                } label: {
+                    Text("$")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor((tracker.running ? tracker.billable : billableDraft) ? mint : secondaryInk)
+                        .frame(width: 20, height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .fill((tracker.running ? tracker.billable : billableDraft) ? mint.opacity(0.16) : chipHoverFill)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help((tracker.running ? tracker.billable : billableDraft) ? "Billable (click to toggle)" : "Non-billable (click to toggle)")
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(secondaryInk)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(chipHoverFill))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if tracker.idleStopped {
+                HStack(spacing: 6) {
+                    Image(systemName: "moon.zzz.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(amber)
+                    Text("Auto-paused on idle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(primaryInk)
+                    Spacer(minLength: 4)
+                    Button("Log manual") {
+                        onOpenDestination("launch:tracker-manual")
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundColor(amber)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(amber.opacity(0.12)))
+            }
+
+            TextField("What are you working on?", text: $taskDraft)
+                .textFieldStyle(.plain)
+                .focused($taskFocused)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(primaryInk)
+                .padding(.horizontal, 8.5)
+                .frame(height: 27)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isLight ? Color.black.opacity(0.045) : Color.white.opacity(0.07))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(hairline, lineWidth: 1)
+                )
+                .onSubmit {
+                    if !tracker.running {
+                        startFromDraft()
+                    }
+                }
+
+            if !tracker.running && !tracker.recentTasks.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tracker.recentTasks.prefix(4), id: \.self) { recent in
+                            Button {
+                                taskDraft = recent
+                            } label: {
+                                Text(recent)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundColor(secondaryInk)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 6.5)
+                                    .frame(height: 18)
+                                    .background(Capsule().fill(chipHoverFill))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if !tracker.projects.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tracker.projects) { proj in
+                            let activeId = !selectedProjectId.isEmpty ? selectedProjectId : tracker.projectId
+                            let isChosen = proj.id == activeId
+                            Button {
+                                selectedProjectId = proj.id
+                                billableDraft = proj.billable
+                                onSendAction("tracker:project:\(proj.id)", nil)
+                            } label: {
+                                Text(proj.name)
+                                    .font(.system(size: 10, weight: isChosen ? .semibold : .medium))
+                                    .foregroundColor(isChosen ? primaryInk : secondaryInk)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 7.5)
+                                    .frame(height: 20)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(isChosen ? mint.opacity(0.20) : chipHoverFill)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .strokeBorder(isChosen ? mint.opacity(0.55) : Color.clear, lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                if tracker.running {
+                    Button {
+                        onSendAction("tracker:pause", nil)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "pause.fill").font(.system(size: 9.5, weight: .bold))
+                            Text("Pause").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(primaryInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(chipHoverFill))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onSendAction("tracker:stop", nil)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "stop.fill").font(.system(size: 9.5, weight: .bold))
+                            Text("Stop").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(coral))
+                    }
+                    .buttonStyle(.plain)
+                } else if tracker.paused {
+                    Button {
+                        onSendAction("tracker:resume", nil)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill").font(.system(size: 9.5, weight: .bold))
+                            Text("Resume").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(Color(red: 6 / 255, green: 24 / 255, blue: 15 / 255))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(mint))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onSendAction("tracker:stop", nil)
+                    } label: {
+                        Text("Stop")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(primaryInk)
+                            .padding(.horizontal, 12)
+                            .frame(height: 27)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(chipHoverFill))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        startFromDraft()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill").font(.system(size: 9.5, weight: .bold))
+                            Text("Start timer").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(Color(red: 6 / 255, green: 24 / 255, blue: 15 / 255))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(mint))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    onOpenDestination("launch:tracker-manual")
+                } label: {
+                    Text("+ Manual")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(primaryInk)
+                        .padding(.horizontal, 9)
+                        .frame(height: 27)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(chipHoverFill))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(hairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("Add manual time entry")
+            }
+
+            HStack(spacing: 4) {
+                privacyPill(
+                    icon: tracker.shotsEnabled ? "camera.fill" : "camera",
+                    title: tracker.shotsEnabled ? "Shots \(formatInterval(tracker.shotIntervalMin))" : "Shots off",
+                    active: tracker.shotsEnabled
+                ) {
+                    onSendAction("tracker:shots:toggle", nil)
+                }
+                if tracker.shotsEnabled {
+                    privacyPill(
+                        icon: "clock",
+                        title: formatInterval(nextInterval()),
+                        active: false
+                    ) {
+                        let nxt = nextInterval()
+                        let key = nxt == floor(nxt) ? String(Int(nxt)) : String(nxt)
+                        onSendAction("tracker:interval:\(key)", nil)
+                    }
+                }
+                privacyPill(
+                    icon: tracker.blurFrames ? "eye.slash.fill" : "eye",
+                    title: "Blur",
+                    active: tracker.blurFrames
+                ) {
+                    onSendAction("tracker:blur:toggle", nil)
+                }
+                privacyPill(
+                    icon: "shield.lefthalf.filled",
+                    title: snoozeRemainingMin > 0 ? "\(snoozeRemainingMin)m" : "Snooze",
+                    active: snoozeRemainingMin > 0
+                ) {
+                    onSendAction("tracker:snooze:toggle", nil)
+                }
+                privacyPill(
+                    icon: "arrow.uturn.backward",
+                    title: "Discard",
+                    active: false
+                ) {
+                    onSendAction("tracker:discard-last", nil)
+                }
+            }
+
+            HStack {
+                Button {
+                    onOpenDestination("launch:tracker")
+                } label: {
+                    Text("HUD Tracker")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(secondaryInk)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button {
+                    onOpenDestination("launch:tracker-reports")
+                } label: {
+                    Text("Reports & Invoices ↗")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(mint)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 1)
+        }
+        .padding(10)
+        .frame(width: Self.cardWidth, alignment: .leading)
+        .fixedSize()
+        .background(
+            Group {
+                if isLiquidGlass {
+                    LiquidGlassSurfaceFill(shape: cardShape, tintOpacity: 0.36, elevated: true)
+                } else {
+                    cardShape.fill(
+                        isLight
+                            ? Color.white.opacity(0.98)
+                            : Color(red: 12 / 255, green: 13 / 255, blue: 17 / 255).opacity(0.97)
+                    )
+                }
+            }
+            .shadow(color: .black.opacity(isLight ? 0.18 : 0.54), radius: 18, y: 6)
+        )
+        .overlay(
+            Group {
+                if isLiquidGlass {
+                    LiquidGlassBezelOverlay(shape: cardShape, prominent: true)
+                } else {
+                    cardShape.strokeBorder(hairline, lineWidth: 1)
+                }
+            }
+        )
+        .onAppear {
+            taskDraft = tracker.task
+            selectedProjectId = tracker.projectId
+            billableDraft = tracker.billable
+        }
+        .onChange(of: tracker.task) { _, newValue in
+            if !taskFocused { taskDraft = newValue }
+        }
+        .onChange(of: tracker.projectId) { _, newValue in
+            if !newValue.isEmpty { selectedProjectId = newValue }
+        }
+        .onChange(of: tracker.billable) { _, newValue in
+            billableDraft = newValue
+        }
+        .onHover { inside in
+            onHoverChange(inside)
+        }
+    }
+
+    @ViewBuilder
+    private func privacyPill(icon: String, title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 8.5, weight: .semibold))
+                Text(title).font(.system(size: 9.5, weight: active ? .semibold : .medium)).lineLimit(1)
+            }
+            .foregroundColor(active ? mint : secondaryInk)
+            .padding(.horizontal, 6)
+            .frame(height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .fill(active ? mint.opacity(0.16) : chipHoverFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .strokeBorder(active ? mint.opacity(0.45) : Color.clear, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - Non-Activating First-Click Panel & Hosting View
 
 final class FlowPillPanel: NSPanel {
@@ -3540,6 +4236,7 @@ final class FlowPillController {
             stopWatchingMouse()
             model.hovered = false
             model.markPickerOpen = false
+            model.trackerPopoverOpen = false
             model.tooltip = nil
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
@@ -3615,19 +4312,23 @@ final class FlowPillController {
         } else if model.noteStartedAt != nil {
             length = 190
             thickness = 46
-        } else if model.hovered || model.pinnedOpen || HeyApexHudSync.shared.counts.pillPinnedOpen {
-            length = 328
+        } else if model.hovered || model.pinnedOpen || model.trackerPopoverOpen || HeyApexHudSync.shared.counts.pillPinnedOpen {
+            length = 382
             thickness = 44
         } else {
             length = HeyApexHudSync.shared.counts.restStyle == "icons" ? 114 : 52
             thickness = 36
         }
 
+        let liveTimerStripVisible = HeyApexHudSync.shared.counts.tracker.running || HeyApexHudSync.shared.counts.tracker.paused
+
         switch model.edge {
         case .bottom:
             var rects = [NSRect(x: frame.midX - length / 2, y: frame.minY, width: length, height: thickness)]
-            if model.markPickerOpen {
-                rects.append(NSRect(x: frame.midX - 170, y: frame.minY + 24, width: 340, height: 320))
+            if model.markPickerOpen || model.trackerPopoverOpen {
+                rects.append(NSRect(x: frame.midX - 184, y: frame.minY + 24, width: 368, height: 326))
+            } else if liveTimerStripVisible {
+                rects.append(NSRect(x: frame.midX - 176, y: frame.minY + 24, width: 352, height: 58))
             }
             if model.announcement != nil {
                 rects.append(NSRect(x: frame.midX - 240, y: frame.minY + 40, width: 480, height: 108))
@@ -3637,9 +4338,12 @@ final class FlowPillController {
             let left = model.edge == .left
             let pillX = left ? frame.minX : frame.maxX - thickness
             var rects = [NSRect(x: pillX, y: frame.midY - length / 2, width: thickness, height: length)]
-            if model.markPickerOpen {
-                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 332
-                rects.append(NSRect(x: pickerX, y: frame.midY - 155, width: 336, height: 310))
+            if model.markPickerOpen || model.trackerPopoverOpen {
+                let pickerX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 354
+                rects.append(NSRect(x: pickerX, y: frame.midY - 160, width: 358, height: 324))
+            } else if liveTimerStripVisible {
+                let stripX = left ? frame.minX + thickness - 4 : frame.maxX - thickness - 300
+                rects.append(NSRect(x: stripX, y: frame.midY - 40, width: 304, height: 80))
             }
             return rects
         }
@@ -3661,8 +4365,10 @@ final class FlowPillController {
                 self.unhoverTask = nil
                 let mouse = NSEvent.mouseLocation
                 if let panel = self.panel, self.hotRects(panel.frame).contains(where: { NSMouseInRect(mouse, $0, false) }) { return }
+                if self.model.trackerPopoverOpen, self.panel?.isKeyWindow == true { return }
                 self.model.hovered = false
                 self.model.markPickerOpen = false
+                self.model.trackerPopoverOpen = false
                 self.model.tooltip = nil
                 self.panel?.ignoresMouseEvents = true
             }
