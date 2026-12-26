@@ -205,10 +205,154 @@ enum NoteModelsTests {
             check("a site", NoteBuilder.newTerms(old: "it's teslaws.com", new: "it's teslasvolt.com") == ["teslasvolt.com"])
         }
 
+        print("\nShared Custom Vocabulary Bridge & FlowHubNotes Recap / To-Dos / Search")
+        do {
+            check("production NoteTaker & FlowHubNotes unit harness", runStandaloneNotetakerProductionHarness())
+        }
+
         if failures > 0 {
             print("\n\(failures) failure(s)")
             exit(1)
         }
         print("\nAll Notetaker tests passed")
+    }
+
+    static func runStandaloneNotetakerProductionHarness() -> Bool {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("notetaker-prod-unit-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            let harnessURL = scratch.appendingPathComponent("NotetakerProdHarness.swift")
+            let binaryURL = scratch.appendingPathComponent("notetaker-prod-harness")
+            let harnessSource = """
+            import Foundation
+
+            private func expect(_ cond: @autoclosure () -> Bool, _ msg: String) {
+                if !cond() {
+                    fputs("FAIL [NotetakerProdHarness]: \\(msg)\\n", stderr)
+                    exit(1)
+                }
+            }
+
+            @main
+            struct NotetakerProdHarness {
+                static func main() throws {
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vocab-bridge-test-\\(UUID().uuidString)", isDirectory: true)
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    defer { try? FileManager.default.removeItem(at: dir) }
+
+                    let localURL = dir.appendingPathComponent("Notes/vocabulary.json")
+                    let sharedURL = dir.appendingPathComponent("HeyApex/custom-vocabulary.json")
+                    try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.createDirectory(at: sharedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+                    // 1. Pre-seed local Notes/vocabulary.json and external HeyApex/custom-vocabulary.json
+                    try JSONEncoder().encode(["Parakeet", "HeyApex"]).write(to: localURL)
+                    let externalJSON = #"{"updatedAt":"2026-12-25T10:00:00Z","terms":["heyapex","FluidAudio","ApexSTT"]}"#
+                    try Data(externalJSON.utf8).write(to: sharedURL)
+
+                    let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+                    let merged = HeyApexVocabularyBridge.loadAndSync(localURL: localURL, sharedURL: sharedURL, now: fixedNow)
+                    expect(merged == ["Parakeet", "HeyApex", "FluidAudio", "ApexSTT"], "Startup loadAndSync merges and deduplicates case-insensitively (got \\(merged))")
+
+                    let sharedData = try Data(contentsOf: sharedURL)
+                    let decodedPayload = try JSONDecoder().decode(HeyApexSharedVocabularyPayload.self, from: sharedData)
+                    expect(decodedPayload.terms == ["Parakeet", "HeyApex", "FluidAudio", "ApexSTT"], "custom-vocabulary.json stores unified deduplicated terms")
+                    expect(!decodedPayload.updatedAt.isEmpty, "custom-vocabulary.json includes ISO-8601 updatedAt")
+
+                    // 2. Add term while an external term was appended by HeyApex.app
+                    let externalUpdate = #"{"updatedAt":"2026-12-25T12:00:00Z","terms":["Parakeet","HeyApex","FluidAudio","ApexSTT","WhisperTurbo"]}"#
+                    try Data(externalUpdate.utf8).write(to: sharedURL)
+                    let afterAdd = try HeyApexVocabularyBridge.addTerms(["LexLease", "  parakeet  "], current: merged, localURL: localURL, sharedURL: sharedURL, now: fixedNow)
+                    expect(afterAdd.contains("LexLease") && afterAdd.contains("WhisperTurbo"), "addTerms preserves external WhisperTurbo and adds LexLease")
+                    expect(afterAdd.filter { $0.lowercased() == "parakeet" }.count == 1, "addTerms never duplicates case-insensitive matches")
+
+                    // 3. Remove term syncs deletion to both files
+                    let afterRemove = try HeyApexVocabularyBridge.removeTerm("fluidaudio", current: afterAdd, localURL: localURL, sharedURL: sharedURL, now: fixedNow)
+                    expect(!afterRemove.contains(where: { $0.lowercased() == "fluidaudio" }), "removeTerm removes term case-insensitively")
+                    expect(HeyApexVocabularyBridge.readTerms(from: sharedURL) == afterRemove, "sharedURL reflects removed term")
+                    expect(HeyApexVocabularyBridge.readTerms(from: localURL) == afterRemove, "localURL reflects removed term")
+
+                    // 4. Markdown To-Dos & Recap formatting (zero em-dashes, clean middle dots)
+                    var note = Note(title: "Q4 Listing Walkthrough", start: Date(timeIntervalSince1970: 1_800_000_000))
+                    note.end = note.start.addingTimeInterval(1_500)
+                    note.app = "Zoom"
+                    note.speakers = [
+                        NoteSpeaker(id: "me", name: "Akshay", color: 0, isMe: true),
+                        NoteSpeaker(id: "p2", name: "Claire", color: 1)
+                    ]
+                    note.summary = "Aligned on CMA comps and Friday escrow packet."
+                    note.keyPoints = ["Comparable sales support $1.24M list price", "Inspection contingency set to 7 days"]
+                    note.todos = [
+                        NoteTodo(text: "Send CMA packet", owner: "Akshay", due: "Friday", done: false),
+                        NoteTodo(text: "Confirm title company", owner: "Claire", due: nil, done: true),
+                        NoteTodo(text: "Upload disclosure PDF", owner: nil, due: nil, done: false)
+                    ]
+                    note.lines = [
+                        NoteLine(speaker: "me", start: 12, end: 18, text: "Let's review the CMA packet and escrow timeline."),
+                        NoteLine(speaker: "p2", start: 20, end: 26, text: "Sounds great, I will confirm the title company today."),
+                        NoteLine(speaker: "me", start: 30, end: 35, text: "Escrow closes right after final walkthrough.")
+                    ]
+
+                    let todosMD = HubNotesMarkdownFormatter.todosMarkdown(for: note)
+                    expect(
+                        todosMD == "- [ ] Send CMA packet (Akshay · Friday)\\n- [x] Confirm title company (Claire)\\n- [ ] Upload disclosure PDF",
+                        "todosMarkdown formats GitHub task list accurately (got:\\n\\(todosMD))"
+                    )
+                    expect(!todosMD.contains("—"), "todosMarkdown contains zero em-dashes")
+
+                    let recapMD = HubNotesMarkdownFormatter.recapMarkdown(for: note)
+                    expect(recapMD.hasPrefix("# Q4 Listing Walkthrough\\n"), "recapMarkdown starts with note H1 title")
+                    expect(recapMD.contains("## Summary") && recapMD.contains("## Key Points") && recapMD.contains("## To-Dos"), "recapMarkdown includes Summary, Key Points, and To-Dos")
+                    expect(!recapMD.contains("## Transcript"), "recapMarkdown omits raw transcript when structured recap exists")
+                    expect(!recapMD.contains("—"), "recapMarkdown contains zero em-dashes")
+
+                    // 5. Instant Note & Transcript Filter Search + Match Count
+                    var otherNote = Note(title: "Tax Appeal Prep", start: Date(timeIntervalSince1970: 1_800_010_000))
+                    otherNote.app = "Google Meet"
+                    otherNote.summary = "County assessment challenge comps."
+
+                    let matchedNotes = HubNotesSearchFilter.filterNotes([note, otherNote], query: "zoom escrow")
+                    expect(matchedNotes.map(\\.id) == [note.id], "Multi-token search matches Zoom call mentioning escrow")
+
+                    let lineFilter = HubNotesSearchFilter.filterLines(of: note, query: "escrow")
+                    expect(lineFilter.matchedLineCount == 2 && lineFilter.totalOccurrences == 2, "Transcript filter finds 2 matching lines and 2 occurrences")
+
+                    let speakerLineFilter = HubNotesSearchFilter.filterLines(of: note, query: "", speakerID: "p2")
+                    expect(speakerLineFilter.matchedLineCount == 1 && speakerLineFilter.lines.first?.speaker == "p2", "Speaker filter isolates Claire's lines")
+
+                    let totalMatches = HubNotesSearchFilter.countMatches(in: note, query: "escrow")
+                    expect(totalMatches == 3, "countMatches totals summary (1) + transcript lines (2) = 3 matches (got \\(totalMatches))")
+                }
+            }
+            """
+            try harnessSource.write(to: harnessURL, atomically: true, encoding: .utf8)
+
+            let compile = Process()
+            compile.executableURL = URL(fileURLWithPath: "/usr/bin/swiftc")
+            compile.arguments = [
+                "-parse-as-library",
+                "-DHEYAPEX_STANDALONE_UNIT_TESTS",
+                root.appendingPathComponent("NotchBuddy/Sources/App/NoteModels.swift").path,
+                root.appendingPathComponent("NotchBuddy/Sources/App/NoteTaker.swift").path,
+                root.appendingPathComponent("NotchBuddy/Sources/App/FlowHubNotes.swift").path,
+                harnessURL.path,
+                "-o",
+                binaryURL.path
+            ]
+            try compile.run()
+            compile.waitUntilExit()
+            guard compile.terminationStatus == 0 else { return false }
+
+            let run = Process()
+            run.executableURL = binaryURL
+            try run.run()
+            run.waitUntilExit()
+            return run.terminationStatus == 0
+        } catch {
+            fputs("Notetaker harness error: \(error)\n", stderr)
+            return false
+        }
     }
 }

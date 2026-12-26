@@ -1,6 +1,197 @@
 #if !APPSTORE
+import Foundation
+
+enum HubNotesMarkdownFormatter {
+    static func todosMarkdown(_ todos: [NoteTodo]) -> String {
+        todos.map { todo in
+            let text = todo.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            var line = "- [\(todo.done ? "x" : " ")] \(text)"
+            let meta = [todo.owner, todo.due]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !meta.isEmpty {
+                line += " (\(meta.joined(separator: " · ")))"
+            }
+            return line
+        }
+        .joined(separator: "\n")
+    }
+
+    static func todosMarkdown(for note: Note) -> String {
+        todosMarkdown(note.todos)
+    }
+
+    static func recapMarkdown(
+        for note: Note,
+        summaryTitle: String = "Summary",
+        keyPointsTitle: String = "Key Points",
+        todosTitle: String = "To-Dos",
+        transcriptTitle: String = "Transcript"
+    ) -> String {
+        var out = "# \(note.title)\n\n"
+        let date = note.start.formatted(date: .complete, time: .shortened)
+        let minutes = max(1, Int((note.duration / 60).rounded()))
+        var metaParts = [date, "\(minutes) min"]
+        if let app = note.app?.trimmingCharacters(in: .whitespacesAndNewlines), !app.isEmpty {
+            metaParts.append(app)
+        }
+        out += "_\(metaParts.joined(separator: " · "))_"
+        if !note.speakers.isEmpty {
+            out += "  \n_" + note.speakers.map(\.name).joined(separator: ", ") + "_"
+        }
+        out += "\n\n"
+
+        var hasStructuredRecap = false
+        if let summary = note.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            out += "## \(summaryTitle)\n\n\(summary)\n\n"
+            hasStructuredRecap = true
+        }
+        if !note.keyPoints.isEmpty {
+            let bullets = note.keyPoints
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .map { "- \($0)" }
+                .joined(separator: "\n")
+            if !bullets.isEmpty {
+                out += "## \(keyPointsTitle)\n\n\(bullets)\n\n"
+                hasStructuredRecap = true
+            }
+        }
+        if !note.todos.isEmpty {
+            out += "## \(todosTitle)\n\n\(todosMarkdown(note.todos))\n\n"
+            hasStructuredRecap = true
+        }
+        if !hasStructuredRecap && !note.lines.isEmpty {
+            out += "## \(transcriptTitle)\n\n"
+            out += note.lines.map { line in
+                let name = note.speaker(line.speaker)?.name ?? line.speaker
+                return "**\(name)** (\(NoteBuilder.clock(line.start))): \(line.text)"
+            }.joined(separator: "\n\n") + "\n\n"
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+}
+
+enum HubNotesSearchFilter {
+    struct TranscriptFilterResult: Equatable, Sendable {
+        var lines: [NoteLine]
+        var matchedLineCount: Int
+        var totalOccurrences: Int
+    }
+
+    static func normalize(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+    }
+
+    static func queryTokens(_ query: String) -> [String] {
+        normalize(query)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+    }
+
+    static func countOccurrences(of token: String, in normalizedHaystack: String) -> Int {
+        guard !token.isEmpty, !normalizedHaystack.isEmpty else { return 0 }
+        var count = 0
+        var searchRange = normalizedHaystack.startIndex..<normalizedHaystack.endIndex
+        while let found = normalizedHaystack.range(of: token, options: [], range: searchRange) {
+            count += 1
+            searchRange = found.upperBound..<normalizedHaystack.endIndex
+        }
+        return count
+    }
+
+    static func filterNotes(_ notes: [Note], query: String) -> [Note] {
+        let tokens = queryTokens(query)
+        guard !tokens.isEmpty else { return notes }
+        return notes.filter { note in
+            let corpusParts: [String] = [
+                note.title,
+                note.app ?? "",
+                note.summary ?? "",
+                note.keyPoints.joined(separator: " "),
+                note.speakers.map(\.name).joined(separator: " "),
+                note.todos.map { "\($0.text) \($0.owner ?? "") \($0.due ?? "")" }.joined(separator: " "),
+                note.lines.map(\.text).joined(separator: " ")
+            ]
+            let haystack = normalize(corpusParts.joined(separator: " "))
+            return tokens.allSatisfy { haystack.contains($0) }
+        }
+    }
+
+    static func filterLines(of note: Note, query: String, speakerID: String? = nil) -> TranscriptFilterResult {
+        let tokens = queryTokens(query)
+        var matched: [NoteLine] = []
+        var occurrences = 0
+        for line in note.lines {
+            if let speakerID, line.speaker != speakerID {
+                continue
+            }
+            if tokens.isEmpty {
+                matched.append(line)
+                continue
+            }
+            let speakerName = note.speaker(line.speaker)?.name ?? line.speaker
+            let combined = normalize("\(speakerName) \(line.text)")
+            if tokens.allSatisfy({ combined.contains($0) }) {
+                matched.append(line)
+                let normalizedLine = normalize(line.text)
+                let lineHits = tokens.reduce(0) { $0 + countOccurrences(of: $1, in: normalizedLine) }
+                occurrences += max(1, lineHits)
+            }
+        }
+        let total = tokens.isEmpty ? matched.count : occurrences
+        return TranscriptFilterResult(lines: matched, matchedLineCount: matched.count, totalOccurrences: total)
+    }
+
+    static func countMatches(in note: Note, query: String, speakerID: String? = nil) -> Int {
+        let tokens = queryTokens(query)
+        let lineResult = filterLines(of: note, query: query, speakerID: speakerID)
+        guard !tokens.isEmpty else {
+            return speakerID == nil ? 0 : lineResult.matchedLineCount
+        }
+        if speakerID != nil {
+            return lineResult.totalOccurrences
+        }
+        var extraHits = 0
+        let extraFields = [note.summary ?? ""] + note.keyPoints + note.todos.map(\.text)
+        for field in extraFields where !field.isEmpty {
+            let norm = normalize(field)
+            for tok in tokens {
+                extraHits += countOccurrences(of: tok, in: norm)
+            }
+        }
+        return lineResult.totalOccurrences + extraHits
+    }
+}
+
+#if !HEYAPEX_STANDALONE_UNIT_TESTS
 import AppKit
 import SwiftUI
+
+private final class HubAccessibleToolbarNSView: NSView {
+    func configure(label: String, role: NSAccessibility.Role) {
+        setAccessibilityElement(true)
+        setAccessibilityRole(role)
+        setAccessibilityLabel(label)
+    }
+}
+
+private struct HubAccessibleContainer: NSViewRepresentable {
+    let label: String
+    var role: NSAccessibility.Role = .toolbar
+
+    func makeNSView(context: Context) -> HubAccessibleToolbarNSView {
+        let view = HubAccessibleToolbarNSView(frame: .zero)
+        view.configure(label: label, role: role)
+        return view
+    }
+
+    func updateNSView(_ nsView: HubAccessibleToolbarNSView, context: Context) {
+        nsView.configure(label: label, role: role)
+    }
+}
 
 private enum HubNotesPalette {
     static var emerald: Color {
@@ -16,6 +207,7 @@ private enum HubNotesPalette {
 
 private struct HubPulsingEmeraldDot: View {
     var size: CGFloat = 8
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulsing = false
 
     var body: some View {
@@ -23,17 +215,23 @@ private struct HubPulsingEmeraldDot: View {
             Circle()
                 .fill(HubNotesPalette.emerald.opacity(pulsing ? 0.12 : 0.34))
                 .frame(width: size * 2.0, height: size * 2.0)
-                .scaleEffect(pulsing ? 1.18 : 0.78)
+                .scaleEffect(reduceMotion ? 1.0 : (pulsing ? 1.18 : 0.78))
             Circle()
                 .fill(HubNotesPalette.emerald)
                 .frame(width: size, height: size)
                 .shadow(color: HubNotesPalette.emerald.opacity(0.55), radius: 3)
         }
         .frame(width: size * 1.8, height: size * 1.8)
+        .accessibilityHidden(true)
         .onAppear {
+            guard !reduceMotion else { return }
+            pulsing = false
             withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
                 pulsing = true
             }
+        }
+        .onDisappear {
+            pulsing = false
         }
     }
 }
@@ -123,13 +321,26 @@ struct HubNotesPage: View {
 private struct HubNotesList: View {
     @Binding var selected: UUID?
     @ObservedObject private var taker = NoteTaker.shared
+    @State private var searchQuery = ""
+
+    private var hasActiveFilter: Bool {
+        !HubNotesSearchFilter.normalize(searchQuery).isEmpty
+    }
+
+    private var filteredNotes: [Note] {
+        HubNotesSearchFilter.filterNotes(taker.notes, query: searchQuery)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 11) {
             HubRecordButton {
                 selected = nil
             }
             .padding(.top, 16)
+
+            if !taker.notes.isEmpty {
+                notesSearchBar
+            }
 
             if let error = taker.startError {
                 errorBanner(error)
@@ -137,18 +348,22 @@ private struct HubNotesList: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(groups) { group in
-                        Text(group.title.uppercased())
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.85)
-                            .foregroundColor(HubTheme.muted)
-                            .padding(.horizontal, 8)
-                            .padding(.top, 12)
-                            .padding(.bottom, 2)
+                    if hasActiveFilter && filteredNotes.isEmpty {
+                        emptyFilterCard
+                    } else {
+                        ForEach(groups) { group in
+                            Text(group.title.uppercased())
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(0.85)
+                                .foregroundColor(HubTheme.muted)
+                                .padding(.horizontal, 8)
+                                .padding(.top, 12)
+                                .padding(.bottom, 2)
 
-                        ForEach(group.notes) { note in
-                            HubNoteRow(note: note, selected: isSelected(note)) {
-                                selected = note.id
+                            ForEach(group.notes) { note in
+                                HubNoteRow(note: note, selected: isSelected(note)) {
+                                    selected = note.id
+                                }
                             }
                         }
                     }
@@ -161,6 +376,72 @@ private struct HubNotesList: View {
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
+    }
+
+    private var notesSearchBar: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(hasActiveFilter ? HubNotesPalette.emerald : HubTheme.muted)
+
+            TextField("Filter calls, people, to-dos…", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundColor(HubTheme.text)
+                .accessibilityLabel("Filter Call Notes")
+
+            if hasActiveFilter {
+                Text(verbatim: "\(filteredNotes.count) / \(taker.notes.count)")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(filteredNotes.isEmpty ? Pace.fail : HubNotesPalette.emerald)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill((filteredNotes.isEmpty ? Pace.fail : HubNotesPalette.emerald).opacity(0.14))
+                    )
+                    .accessibilityLabel("\(filteredNotes.count) of \(taker.notes.count) calls matched")
+
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(HubTheme.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Clear call filter")
+                .accessibilityLabel("Clear Call Filter")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 31)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(HubTheme.card))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(hasActiveFilter ? HubNotesPalette.emerald.opacity(0.4) : Pace.line, lineWidth: 1)
+        )
+    }
+
+    private var emptyFilterCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "No calls match \"\(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))\"")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(HubTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Clear filter") {
+                searchQuery = ""
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundColor(HubNotesPalette.emerald)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear Call Filter")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HubTheme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pace.line, lineWidth: 1))
+        .padding(.top, 8)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -205,7 +486,7 @@ private struct HubNotesList: View {
 
     private var groups: [HubNoteGroup] {
         var out: [HubNoteGroup] = []
-        for note in taker.notes {
+        for note in filteredNotes {
             let title = HubHomePage.dayTitle(note.start)
             if let last = out.indices.last, out[last].title == title {
                 out[last].notes.append(note)
@@ -275,6 +556,10 @@ struct HubRecordButton: View {
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+        .help(taker.isRecording ? "Stop Call Recording (⌘⇧R)" : "Start Call Recording (⌘⇧R)")
+        .accessibilityLabel(taker.isRecording ? "Stop Call Recording" : "Start Call Recording")
+        .accessibilityHint("Shortcut Command Shift R")
         .onHover { hover = $0 }
     }
 }
@@ -312,6 +597,9 @@ private struct HubNoteRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(note.title), \(subtitle)")
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
         .onHover { hover = $0 }
     }
 
@@ -517,6 +805,8 @@ private struct HubLiveNote: View {
                     .shadow(color: Pace.live.opacity(0.26), radius: 8, y: 2)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .accessibilityLabel("Stop Live Call Recording")
             }
 
             Rectangle()
@@ -688,6 +978,9 @@ private struct HubLevel: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(isActive ? color.opacity(0.32) : HubTheme.line, lineWidth: 1)
         )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label) audio level")
+        .accessibilityValue("\(percentage) percent")
     }
 }
 
@@ -695,6 +988,27 @@ private struct HubLineView: View {
     let name: String
     let color: Color
     let line: NoteLine
+    var highlightQuery: String = ""
+
+    private var renderedText: AttributedString {
+        var attributed = AttributedString(line.text)
+        let tokens = HubNotesSearchFilter.queryTokens(highlightQuery)
+        guard !tokens.isEmpty else { return attributed }
+        let highlightBg = HubNotesPalette.emerald.opacity(0.24)
+        for token in tokens {
+            var searchStart = attributed.startIndex
+            while searchStart < attributed.endIndex,
+                  let range = attributed[searchStart..<attributed.endIndex].range(
+                      of: token,
+                      options: [.caseInsensitive, .diacriticInsensitive]
+                  ) {
+                attributed[range].backgroundColor = highlightBg
+                attributed[range].foregroundColor = HubTheme.text
+                searchStart = range.upperBound
+            }
+        }
+        return attributed
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -719,7 +1033,7 @@ private struct HubLineView: View {
                 Spacer(minLength: 28)
             }
 
-            Text(line.text)
+            Text(renderedText)
                 .font(.system(size: 14))
                 .lineSpacing(4)
                 .foregroundColor(HubTheme.body)
@@ -825,6 +1139,9 @@ private struct HubNoteTabBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(index == 0 ? "1" : "2", modifiers: [.command])
+        .accessibilityLabel(badge.map { "\(title), \($0) lines" } ?? title)
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : [.isButton])
     }
 }
 
@@ -873,8 +1190,16 @@ private struct HubSpeakerSharePill: View {
         }
         .buttonStyle(.plain)
         .help(String(localized: "notes.rename-speaker"))
+        .accessibilityLabel("\(speaker.name)\(share.map { ", \($0.formatted(.percent.precision(.fractionLength(0)))) of call" } ?? "")")
+        .accessibilityHint(String(localized: "notes.rename-speaker"))
         .onHover { hover = $0 }
     }
+}
+
+private enum HubNoteCopyFeedback: Equatable {
+    case recap
+    case todos
+    case fullNote
 }
 
 private struct HubNoteDetail: View {
@@ -882,12 +1207,54 @@ private struct HubNoteDetail: View {
     @ObservedObject private var taker = NoteTaker.shared
     @State private var tab = 0
     @State private var title = ""
-    @State private var copied = false
+    @State private var activeNoteID: UUID?
+    @State private var copiedKind: HubNoteCopyFeedback?
+    @State private var copyFeedbackTask: Task<Void, Never>?
+    @State private var noteSearchQuery = ""
+    @State private var speakerFilterID: String?
     @State private var renaming: NoteSpeaker?
     @State private var newName = ""
     @State private var confirmDelete = false
     @State private var editing: NoteLine?
     @State private var editText = ""
+    @FocusState private var titleFocused: Bool
+    @FocusState private var noteSearchFocused: Bool
+
+    private var hasNoteFilter: Bool {
+        !HubNotesSearchFilter.normalize(noteSearchQuery).isEmpty || speakerFilterID != nil
+    }
+
+    private var transcriptFilterResult: HubNotesSearchFilter.TranscriptFilterResult {
+        HubNotesSearchFilter.filterLines(of: note, query: noteSearchQuery, speakerID: speakerFilterID)
+    }
+
+    private var totalMatchCount: Int {
+        HubNotesSearchFilter.countMatches(in: note, query: noteSearchQuery, speakerID: speakerFilterID)
+    }
+
+    private func commitTitleIfNeeded(for targetID: UUID?) {
+        guard let targetID else { return }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let existing = taker.note(targetID), trimmed != existing.title else { return }
+        taker.rename(targetID, title: trimmed)
+    }
+
+    private func triggerCopy(_ kind: HubNoteCopyFeedback, payload: String) {
+        NSPasteboard.copyText(payload)
+        copyFeedbackTask?.cancel()
+        withAnimation(.easeOut(duration: 0.16)) {
+            copiedKind = kind
+        }
+        copyFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.16)) {
+                if copiedKind == kind {
+                    copiedKind = nil
+                }
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -900,12 +1267,36 @@ private struct HubNoteDetail: View {
             .padding(.bottom, 34)
             .frame(maxWidth: 980, alignment: .leading)
         }
-        .onAppear { title = note.title }
-        .onChange(of: note.id) {
+        .onAppear {
+            activeNoteID = note.id
+            title = note.title
+        }
+        .onDisappear {
+            commitTitleIfNeeded(for: activeNoteID ?? note.id)
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
+        }
+        .onChange(of: titleFocused) { _, focused in
+            if !focused {
+                commitTitleIfNeeded(for: activeNoteID ?? note.id)
+            }
+        }
+        .onChange(of: note.id) { oldID, newID in
+            commitTitleIfNeeded(for: oldID)
+            activeNoteID = newID
             title = note.title
             tab = 0
+            noteSearchQuery = ""
+            speakerFilterID = nil
+            copyFeedbackTask?.cancel()
+            copyFeedbackTask = nil
+            copiedKind = nil
         }
-        .onChange(of: note.title) { title = note.title }
+        .onChange(of: note.title) { _, updated in
+            if !titleFocused {
+                title = updated
+            }
+        }
         .alert(
             String(localized: "notes.rename-speaker"),
             isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
@@ -945,8 +1336,13 @@ private struct HubNoteDetail: View {
             if !note.speakers.isEmpty {
                 speakersBar
             }
-            HubNoteTabBar(tab: $tab, lineCount: note.lines.count)
-                .padding(.vertical, 2)
+            HStack(spacing: 12) {
+                HubNoteTabBar(tab: $tab, lineCount: note.lines.count)
+                if !note.lines.isEmpty || !note.keyPoints.isEmpty || !note.todos.isEmpty || (note.summary?.isEmpty == false) {
+                    noteFilterBar
+                }
+            }
+            .padding(.vertical, 2)
             if tab == 0 {
                 summaryStage
             } else {
@@ -955,15 +1351,91 @@ private struct HubNoteDetail: View {
         }
     }
 
+    private var noteFilterBar: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(hasNoteFilter ? HubNotesPalette.emerald : HubTheme.muted)
+
+            TextField("Filter note & transcript…", text: $noteSearchQuery)
+                .textFieldStyle(.plain)
+                .focused($noteSearchFocused)
+                .font(.system(size: 12.5))
+                .foregroundColor(HubTheme.text)
+                .frame(minWidth: 150, maxWidth: 230)
+                .accessibilityLabel("Filter Note and Transcript")
+                .onSubmit {
+                    if tab == 0 && !HubNotesSearchFilter.normalize(noteSearchQuery).isEmpty && transcriptFilterResult.matchedLineCount > 0 {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                            tab = 1
+                        }
+                    }
+                }
+
+            if hasNoteFilter {
+                let count = tab == 1 ? transcriptFilterResult.totalOccurrences : totalMatchCount
+                Text(verbatim: "\(count) \(count == 1 ? "match" : "matches")")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(count == 0 ? Pace.fail : HubNotesPalette.emerald)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill((count == 0 ? Pace.fail : HubNotesPalette.emerald).opacity(0.14))
+                    )
+                    .accessibilityLabel("\(count) \(count == 1 ? "match" : "matches")")
+
+                Button {
+                    noteSearchQuery = ""
+                    speakerFilterID = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(HubTheme.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Clear transcript filter")
+                .accessibilityLabel("Clear Note and Transcript Filter")
+            } else {
+                Button {
+                    noteSearchFocused = true
+                } label: {
+                    Text(verbatim: "⌘F")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(HubTheme.muted)
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Pace.raised))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("f", modifiers: [.command])
+                .accessibilityLabel("Focus Note Search")
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .background(Capsule().fill(HubTheme.card))
+        .overlay(
+            Capsule()
+                .strokeBorder(hasNoteFilter ? HubNotesPalette.emerald.opacity(0.42) : Pace.line, lineWidth: 1)
+        )
+        .shadow(color: HubNotesPalette.cardShadow, radius: 6, y: 2)
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("", text: $title)
                     .textFieldStyle(.plain)
+                    .focused($titleFocused)
                     .font(.system(size: 24, weight: .bold))
                     .tracking(-0.5)
                     .foregroundColor(HubTheme.text)
-                    .onSubmit { taker.rename(note.id, title: title) }
+                    .accessibilityLabel("Call Note Title")
+                    .onSubmit {
+                        commitTitleIfNeeded(for: note.id)
+                        titleFocused = false
+                    }
 
                 HStack(spacing: 8) {
                     Text(dateSpanText)
@@ -998,30 +1470,84 @@ private struct HubNoteDetail: View {
 
             Spacer(minLength: 0)
 
-            if note.status == .ready {
-                Button {
-                    NSPasteboard.copyText(taker.markdown(note))
-                    copied = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
+            HStack(spacing: 8) {
+                if note.status == .ready {
+                    copyToolbarButton(
+                        kind: .recap,
+                        title: "Copy Markdown Recap",
+                        icon: "doc.richtext",
+                        helpText: "Copy Markdown Recap (⌘⇧C)"
+                    ) {
+                        let recap = HubNotesMarkdownFormatter.recapMarkdown(
+                            for: note,
+                            summaryTitle: String(localized: "notes.summary"),
+                            keyPointsTitle: String(localized: "notes.key-points"),
+                            todosTitle: String(localized: "notes.todos"),
+                            transcriptTitle: String(localized: "notes.transcript")
+                        )
+                        triggerCopy(.recap, payload: recap)
                     }
-                } label: {
-                    Label(
-                        copied ? String(localized: "notes.copied") : String(localized: "notes.copy-markdown"),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    )
-                }
-                .buttonStyle(HubButtonStyle())
-            }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
 
-            overflowMenu
+                    if !note.todos.isEmpty {
+                        copyToolbarButton(
+                            kind: .todos,
+                            title: "Copy To-Dos",
+                            icon: "checklist",
+                            helpText: "Copy Markdown To-Dos (- [ ] …) (⌘⌥C)"
+                        ) {
+                            triggerCopy(.todos, payload: HubNotesMarkdownFormatter.todosMarkdown(for: note))
+                        }
+                        .keyboardShortcut("c", modifiers: [.command, .option])
+                    }
+                }
+
+                overflowMenu
+            }
+            .background(HubAccessibleContainer(label: "Call Note Actions Toolbar", role: .toolbar))
         }
+    }
+
+    private func copyToolbarButton(
+        kind: HubNoteCopyFeedback,
+        title: String,
+        icon: String,
+        helpText: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isCopied = copiedKind == kind
+        return Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: isCopied ? "checkmark.circle.fill" : icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(isCopied ? HubNotesPalette.emerald : HubTheme.text)
+                Text(verbatim: isCopied ? "Copied" : title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(isCopied ? HubNotesPalette.emerald : HubTheme.text)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(
+                Capsule()
+                    .fill(isCopied ? HubNotesPalette.emerald.opacity(0.14) : Pace.sunk)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(isCopied ? HubNotesPalette.emerald.opacity(0.45) : Pace.line, lineWidth: 1)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .accessibilityLabel(isCopied ? "\(title), Copied" : title)
     }
 
     private var overflowMenu: some View {
         Menu {
             if note.status == .ready {
+                Button(String(localized: "notes.copy-markdown")) {
+                    triggerCopy(.fullNote, payload: taker.markdown(note))
+                }
                 Button(String(localized: "notes.export")) { taker.export(note) }
                 Button(String(localized: "notes.summarize-again")) { Task { await taker.summarize(note.id) } }
                     .disabled(taker.summaryEngine == .off || note.lines.isEmpty)
@@ -1041,6 +1567,8 @@ private struct HubNoteDetail: View {
         .frame(width: 34, height: 34)
         .background(Capsule().fill(Pace.sunk))
         .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 1))
+        .help("More note actions")
+        .accessibilityLabel("More Call Note Actions")
     }
 
     private var dateSpanText: String {
@@ -1130,7 +1658,9 @@ private struct HubNoteDetail: View {
                 }
             }
         } else if !hasLeftColumn {
-            HubTodos(note: note)
+            HubTodos(note: note, copiedTodos: copiedKind == .todos) {
+                triggerCopy(.todos, payload: HubNotesMarkdownFormatter.todosMarkdown(for: note))
+            }
         } else {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -1144,8 +1674,10 @@ private struct HubNoteDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !note.todos.isEmpty {
-                    HubTodos(note: note)
-                        .frame(width: 296)
+                    HubTodos(note: note, copiedTodos: copiedKind == .todos) {
+                        triggerCopy(.todos, payload: HubNotesMarkdownFormatter.todosMarkdown(for: note))
+                    }
+                    .frame(width: 296)
                 }
             }
         }
@@ -1204,7 +1736,8 @@ private struct HubNoteDetail: View {
     }
 
     private var transcriptStage: some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
+        let filtered = transcriptFilterResult
+        return LazyVStack(alignment: .leading, spacing: 10) {
             if note.lines.isEmpty {
                 HubNoteSectionCard {
                     Text("notes.nothing-heard")
@@ -1212,6 +1745,10 @@ private struct HubNoteDetail: View {
                         .foregroundColor(HubTheme.secondary)
                 }
             } else {
+                if note.speakers.count > 1 {
+                    transcriptSpeakerFilterRow
+                }
+
                 HStack(spacing: 8) {
                     Image(systemName: "wand.and.stars")
                         .font(.system(size: 11.5, weight: .medium))
@@ -1220,6 +1757,12 @@ private struct HubNoteDetail: View {
                         .font(.system(size: 12))
                         .foregroundColor(HubTheme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if hasNoteFilter {
+                        Spacer(minLength: 8)
+                        Text(verbatim: "Showing \(filtered.matchedLineCount) of \(note.lines.count)")
+                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                            .foregroundColor(HubNotesPalette.emerald)
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -1228,20 +1771,78 @@ private struct HubNoteDetail: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pace.line, lineWidth: 1))
                 .padding(.bottom, 2)
 
-                ForEach(note.lines) { line in
-                    let speaker = note.speaker(line.speaker)
-                    HubEditableLine(
-                        note: note,
-                        line: line,
-                        name: speaker?.name ?? "?",
-                        color: HubTheme.speaker(speaker?.color ?? 1)
-                    ) {
-                        editText = line.text
-                        editing = line
+                if filtered.lines.isEmpty {
+                    HubNoteSectionCard {
+                        HStack {
+                            Text(verbatim: "No transcript lines match your filter.")
+                                .font(.system(size: 13.5))
+                                .foregroundColor(HubTheme.secondary)
+                            Spacer()
+                            Button("Clear filter") {
+                                noteSearchQuery = ""
+                                speakerFilterID = nil
+                            }
+                            .buttonStyle(HubButtonStyle())
+                            .accessibilityLabel("Clear Transcript Filter")
+                        }
+                    }
+                } else {
+                    ForEach(filtered.lines) { line in
+                        let speaker = note.speaker(line.speaker)
+                        HubEditableLine(
+                            note: note,
+                            line: line,
+                            name: speaker?.name ?? "?",
+                            color: HubTheme.speaker(speaker?.color ?? 1),
+                            highlightQuery: noteSearchQuery
+                        ) {
+                            editText = line.text
+                            editing = line
+                        }
                     }
                 }
             }
         }
+    }
+
+    private var transcriptSpeakerFilterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                speakerFilterChip(title: "All speakers", speakerID: nil, tone: HubNotesPalette.emerald)
+                ForEach(note.speakers) { spk in
+                    speakerFilterChip(title: spk.name, speakerID: spk.id, tone: HubTheme.speaker(spk.color))
+                }
+            }
+            .padding(.bottom, 2)
+        }
+    }
+
+    private func speakerFilterChip(title: String, speakerID: String?, tone: Color) -> some View {
+        let active = speakerFilterID == speakerID
+        return Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                speakerFilterID = (active && speakerID != nil) ? nil : speakerID
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if speakerID != nil {
+                    Circle()
+                        .fill(tone)
+                        .frame(width: 6, height: 6)
+                }
+                Text(verbatim: title)
+                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+            }
+            .foregroundColor(active ? tone : HubTheme.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 25)
+            .background(Capsule().fill(active ? tone.opacity(0.14) : HubTheme.card))
+            .overlay(Capsule().strokeBorder(active ? tone.opacity(0.45) : Pace.line, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Filter transcript by \(title)")
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : [.isButton])
     }
 }
 
@@ -1250,12 +1851,13 @@ private struct HubEditableLine: View {
     let line: NoteLine
     let name: String
     let color: Color
+    var highlightQuery: String = ""
     let onEdit: () -> Void
     @ObservedObject private var taker = NoteTaker.shared
     @State private var hovering = false
 
     var body: some View {
-        HubLineView(name: name, color: color, line: line)
+        HubLineView(name: name, color: color, line: line, highlightQuery: highlightQuery)
             .overlay(alignment: .topTrailing) {
                 Menu {
                     actions
@@ -1274,6 +1876,7 @@ private struct HubEditableLine: View {
                 .padding(.trailing, 12)
                 .opacity(hovering ? 1 : 0)
                 .help(String(localized: "notes.edit-line"))
+                .accessibilityLabel(String(localized: "notes.edit-line"))
             }
             .onHover { hovering = $0 }
             .contextMenu { actions }
@@ -1298,6 +1901,8 @@ private struct HubEditableLine: View {
 
 private struct HubTodos: View {
     let note: Note
+    var copiedTodos: Bool = false
+    var onCopyTodos: (() -> Void)? = nil
     @ObservedObject private var taker = NoteTaker.shared
 
     private var doneCount: Int {
@@ -1318,6 +1923,30 @@ private struct HubTodos: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(HubTheme.text)
                 Spacer()
+                if let onCopyTodos {
+                    Button(action: onCopyTodos) {
+                        HStack(spacing: 4) {
+                            Image(systemName: copiedTodos ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(verbatim: copiedTodos ? "Copied" : "Copy")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(copiedTodos ? HubNotesPalette.emerald : HubTheme.secondary)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule()
+                                .fill(copiedTodos ? HubNotesPalette.emerald.opacity(0.14) : Pace.raised)
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(copiedTodos ? HubNotesPalette.emerald.opacity(0.42) : Pace.line, lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy Markdown To-Dos (- [ ] …)")
+                    .accessibilityLabel(copiedTodos ? "To-Dos Copied" : "Copy To-Dos")
+                }
                 Text(verbatim: "\(doneCount) / \(note.todos.count)")
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                     .foregroundColor(allCompleted ? HubNotesPalette.emerald : HubTheme.secondary)
@@ -1395,6 +2024,9 @@ private struct HubTodoRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(todo.text)
+        .accessibilityValue(todo.done ? "Completed" : "Incomplete")
         .onHover { hover = $0 }
     }
 
@@ -1465,4 +2097,5 @@ struct HubSummaryEnginePicker: View {
         }
     }
 }
+#endif
 #endif

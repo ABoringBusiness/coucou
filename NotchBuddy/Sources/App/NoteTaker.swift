@@ -1,4 +1,167 @@
 #if !APPSTORE
+import Foundation
+
+/// Atomic disk bridge that unifies custom proper-noun vocabulary between HeyApex Eye's
+/// native Notetaker (`Notes/vocabulary.json`) and HeyApex Desktop's Whisper `apex-stt`
+/// sidecar (`~/Library/Application Support/HeyApex/custom-vocabulary.json`).
+struct HeyApexSharedVocabularyPayload: Codable, Equatable, Sendable {
+    var updatedAt: String
+    var terms: [String]
+}
+
+enum HeyApexVocabularyBridge {
+    static let maxTerms = 500
+
+    static var defaultSharedURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("HeyApex", isDirectory: true)
+            .appendingPathComponent("custom-vocabulary.json")
+    }
+
+    static func isoTimestamp(_ date: Date = Date()) -> String {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt.string(from: date)
+    }
+
+    static func normalizeTerms(_ rawTerms: [String], limit: Int = maxTerms) -> [String] {
+        guard limit > 0 else { return [] }
+        var seen = Set<String>()
+        var result: [String] = []
+        result.reserveCapacity(min(rawTerms.count, limit))
+        for raw in rawTerms {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                result.append(trimmed)
+                if result.count >= limit { break }
+            }
+        }
+        return result
+    }
+
+    static func mergeTerms(primary: [String], secondary: [String], limit: Int = maxTerms) -> [String] {
+        normalizeTerms(primary + secondary, limit: limit)
+    }
+
+    static func readTerms(from url: URL, limit: Int = maxTerms) -> [String] {
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return [] }
+        if let payload = try? JSONDecoder().decode(HeyApexSharedVocabularyPayload.self, from: data) {
+            return normalizeTerms(payload.terms, limit: limit)
+        }
+        if let list = try? JSONDecoder().decode([String].self, from: data) {
+            return normalizeTerms(list, limit: limit)
+        }
+        if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            if let terms = obj["terms"] as? [String] {
+                return normalizeTerms(terms, limit: limit)
+            }
+            if let words = obj["words"] as? [String] {
+                return normalizeTerms(words, limit: limit)
+            }
+        }
+        return []
+    }
+
+    static func writeDataAtomically(_ data: Data, to url: URL) throws {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let tmp = dir.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: tmp, options: .atomic)
+            if fm.fileExists(atPath: url.path) {
+                _ = try fm.replaceItemAt(url, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: url)
+            }
+        } catch {
+            try? fm.removeItem(at: tmp)
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    @discardableResult
+    static func writeSharedVocabulary(
+        terms: [String],
+        to url: URL,
+        now: Date = Date(),
+        limit: Int = maxTerms
+    ) throws -> HeyApexSharedVocabularyPayload {
+        let clean = normalizeTerms(terms, limit: limit)
+        let payload = HeyApexSharedVocabularyPayload(updatedAt: isoTimestamp(now), terms: clean)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(payload)
+        try writeDataAtomically(data, to: url)
+        return payload
+    }
+
+    static func writeLocalVocabulary(terms: [String], to url: URL, limit: Int = maxTerms) throws {
+        let clean = normalizeTerms(terms, limit: limit)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(clean)
+        try writeDataAtomically(data, to: url)
+    }
+
+    static func loadAndSync(
+        localURL: URL,
+        sharedURL: URL,
+        now: Date = Date(),
+        limit: Int = maxTerms
+    ) -> [String] {
+        let localExists = FileManager.default.fileExists(atPath: localURL.path)
+        let sharedExists = FileManager.default.fileExists(atPath: sharedURL.path)
+        let localTerms = readTerms(from: localURL, limit: limit)
+        let sharedTerms = readTerms(from: sharedURL, limit: limit)
+        let merged = mergeTerms(primary: localTerms, secondary: sharedTerms, limit: limit)
+        if !merged.isEmpty || localExists || sharedExists {
+            try? writeLocalVocabulary(terms: merged, to: localURL, limit: limit)
+            _ = try? writeSharedVocabulary(terms: merged, to: sharedURL, now: now, limit: limit)
+        }
+        return merged
+    }
+
+    @discardableResult
+    static func addTerms(
+        _ incoming: [String],
+        current: [String],
+        localURL: URL,
+        sharedURL: URL,
+        now: Date = Date(),
+        limit: Int = maxTerms
+    ) throws -> [String] {
+        let external = readTerms(from: sharedURL, limit: limit)
+        let merged = mergeTerms(primary: incoming + current, secondary: external, limit: limit)
+        try writeLocalVocabulary(terms: merged, to: localURL, limit: limit)
+        _ = try writeSharedVocabulary(terms: merged, to: sharedURL, now: now, limit: limit)
+        return merged
+    }
+
+    @discardableResult
+    static func removeTerm(
+        _ term: String,
+        current: [String],
+        localURL: URL,
+        sharedURL: URL,
+        now: Date = Date(),
+        limit: Int = maxTerms
+    ) throws -> [String] {
+        let target = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        let external = readTerms(from: sharedURL, limit: limit)
+        let combined = mergeTerms(primary: current, secondary: external, limit: limit)
+        let filtered = target.isEmpty
+            ? combined
+            : combined.filter { $0.caseInsensitiveCompare(target) != .orderedSame }
+        try writeLocalVocabulary(terms: filtered, to: localURL, limit: limit)
+        _ = try writeSharedVocabulary(terms: filtered, to: sharedURL, now: now, limit: limit)
+        return filtered
+    }
+}
+
+#if !HEYAPEX_STANDALONE_UNIT_TESTS
 import AppKit
 import AVFoundation
 @preconcurrency import FluidAudio
@@ -79,11 +242,17 @@ final class NoteTaker: ObservableObject {
         loadVocabulary()
         appObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { note in
+        ) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
             let name = app.localizedName
-            MainActor.assumeIsolated { NoteTaker.shared.lastApp = name }
+            MainActor.assumeIsolated { self?.lastApp = name }
+        }
+    }
+
+    deinit {
+        if let appObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appObserver)
         }
     }
 
@@ -130,14 +299,21 @@ final class NoteTaker: ObservableObject {
         let front = NSWorkspace.shared.frontmostApplication
         note.app = front?.bundleIdentifier == Bundle.main.bundleIdentifier ? lastApp : front?.localizedName
         let dir = Self.folder(for: note.id)
+        var createdMicChannel: ChannelRecorder?
+        var createdSystemChannel: ChannelRecorder?
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             // One clock for both recordings, so the Mac's sound lines up with the microphone.
             let origin = DispatchTime.now().uptimeNanoseconds
             let micChannel = try ChannelRecorder(url: dir.appendingPathComponent("mic.wav"), label: "fr.louisraille.NotchBuddy.notetaker.mic", origin: origin)
-            let systemChannel = try ChannelRecorder(url: dir.appendingPathComponent("system.wav"), label: "fr.louisraille.NotchBuddy.notetaker.sys", origin: origin)
+            createdMicChannel = micChannel
+            let systemURL = dir.appendingPathComponent("system.wav")
+            let systemChannel = try ChannelRecorder(url: systemURL, label: "fr.louisraille.NotchBuddy.notetaker.sys", origin: origin)
+            createdSystemChannel = systemChannel
             let mic = MicCapture()
             guard mic.start(sink: { micChannel.append($0) }) else {
+                micChannel.closeNow()
+                systemChannel.closeNow()
                 startError = String(localized: "notes.error.mic")
                 try? FileManager.default.removeItem(at: dir)
                 return
@@ -149,6 +325,8 @@ final class NoteTaker: ObservableObject {
                 self.systemChannel = systemChannel
             } catch {
                 // Without the Mac's sound, the call is noted from the microphone alone.
+                systemChannel.closeNow()
+                try? FileManager.default.removeItem(at: systemURL)
                 appendAppLog("nb.log", "[Notetaker] system audio unavailable: \(error.localizedDescription)")
                 self.tap = nil
                 self.systemChannel = nil
@@ -156,6 +334,9 @@ final class NoteTaker: ObservableObject {
             self.mic = mic
             self.micChannel = micChannel
         } catch {
+            createdMicChannel?.closeNow()
+            createdSystemChannel?.closeNow()
+            try? FileManager.default.removeItem(at: dir)
             startError = error.localizedDescription
             return
         }
@@ -172,10 +353,17 @@ final class NoteTaker: ObservableObject {
     func shutdown() {
         guard var note = recording else { return }
         liveTask?.cancel()
+        liveTask = nil
         mic?.stop()
         tap?.stop()
+        mic = nil
+        tap = nil
         micChannel?.closeNow()
         systemChannel?.closeNow()
+        micChannel = nil
+        systemChannel = nil
+        micLevel = 0
+        systemLevel = 0
         note.end = Date()
         note.status = .processing
         recording = nil
@@ -210,17 +398,20 @@ final class NoteTaker: ObservableObject {
     /// Every second while recording: the levels, and the stretches ending on a pause go to Parakeet
     /// for the live transcript (the final one is written again from the whole recording).
     private func startLiveLoop() {
+        liveTask?.cancel()
         liveTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, self.recording != nil else { return }
+                guard let self, let activeID = self.recording?.id else { return }
                 self.micLevel = self.micChannel?.level ?? 0
                 self.systemLevel = self.systemChannel?.level ?? 0
                 for (channel, speaker) in [(self.micChannel, NoteBuilder.meID), (self.systemChannel, "others")] {
                     guard let channel, let chunk = channel.takeChunk() else { continue }
                     guard let text = try? await Parakeet.shared.transcribe(chunk.samples),
-                          !text.trimmingCharacters(in: .whitespaces).isEmpty,
-                          var note = self.recording else { continue }
+                          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          !Task.isCancelled,
+                          var note = self.recording,
+                          note.id == activeID else { continue }
                     let end = chunk.start + Double(chunk.samples.count) / ChannelRecorder.sampleRate
                     note.lines.append(NoteLine(speaker: speaker, start: chunk.start, end: end, text: text))
                     note.lines.sort { $0.start < $1.start }
@@ -385,8 +576,12 @@ final class NoteTaker: ObservableObject {
         working.insert(id)
         defer { working.remove(id) }
         let model = AppState.shared.claudeModel.isEmpty ? AppState.defaultClaudeModel : AppState.shared.claudeModel
+        let sharedExternal = HeyApexVocabularyBridge.readTerms(from: Self.sharedVocabularyURL)
         var seen = Set<String>()
-        let terms = (vocabulary + FlowStore.shared.words).filter { seen.insert($0.lowercased()).inserted }.prefix(400)
+        let terms = (vocabulary + sharedExternal + FlowStore.shared.words)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            .prefix(400)
         var total = NoteBuilder.Correction(lines: [:], speakers: [:])
         for range in NoteBuilder.batches(note.lines) {
             var request = ""
@@ -400,7 +595,11 @@ final class NoteTaker: ObservableObject {
         }
         // Edited, reassigned or deleted meanwhile: only the lines still as they were are fixed.
         guard let current = self.note(id), current.lines.map(\.id) == note.lines.map(\.id) else { return }
-        total.lines = total.lines.filter { current.lines[$0.key].text == note.lines[$0.key].text }
+        total.lines = total.lines.filter {
+            current.lines.indices.contains($0.key)
+                && note.lines.indices.contains($0.key)
+                && current.lines[$0.key].text == note.lines[$0.key].text
+        }
         let result = NoteBuilder.applying(total, to: current, personName: Self.personName)
         replace(result.note)
         appendAppLog("nb.log", "[Notetaker] correction: \(result.fixed) of \(note.lines.count) lines fixed")
@@ -584,23 +783,67 @@ final class NoteTaker: ObservableObject {
     // MARK: - Vocabulary
 
     private static var vocabularyURL: URL { folder.appendingPathComponent("vocabulary.json") }
+    static var sharedVocabularyURL: URL { HeyApexVocabularyBridge.defaultSharedURL }
+
+    func addVocabularyTerm(_ term: String) {
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        learn([trimmed])
+    }
+
+    func removeVocabularyTerm(_ term: String) {
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            vocabulary = try HeyApexVocabularyBridge.removeTerm(
+                trimmed,
+                current: vocabulary,
+                localURL: Self.vocabularyURL,
+                sharedURL: Self.sharedVocabularyURL
+            )
+        } catch {
+            vocabulary.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+            appendAppLog("nb.log", "[Notetaker] could not sync removed vocabulary term: \(error.localizedDescription)")
+        }
+    }
+
+    func saveVocabulary() {
+        do {
+            vocabulary = try HeyApexVocabularyBridge.addTerms(
+                [],
+                current: vocabulary,
+                localURL: Self.vocabularyURL,
+                sharedURL: Self.sharedVocabularyURL
+            )
+        } catch {
+            appendAppLog("nb.log", "[Notetaker] could not save shared vocabulary: \(error.localizedDescription)")
+        }
+    }
 
     func learn(_ terms: [String]) {
-        let fresh = terms.filter { term in !vocabulary.contains { $0.caseInsensitiveCompare(term) == .orderedSame } }
-        guard !fresh.isEmpty else { return }
-        vocabulary = Array((fresh + vocabulary).prefix(300))
+        let cleaned = HeyApexVocabularyBridge.normalizeTerms(terms)
+        guard !cleaned.isEmpty else { return }
         do {
-            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-            try JSONEncoder().encode(vocabulary).write(to: Self.vocabularyURL, options: .atomic)
+            vocabulary = try HeyApexVocabularyBridge.addTerms(
+                cleaned,
+                current: vocabulary,
+                localURL: Self.vocabularyURL,
+                sharedURL: Self.sharedVocabularyURL
+            )
         } catch {
+            let fresh = cleaned.filter { term in !vocabulary.contains { $0.caseInsensitiveCompare(term) == .orderedSame } }
+            if !fresh.isEmpty {
+                vocabulary = Array((fresh + vocabulary).prefix(HeyApexVocabularyBridge.maxTerms))
+            }
             appendAppLog("nb.log", "[Notetaker] could not save the vocabulary: \(error.localizedDescription)")
         }
     }
 
     private func loadVocabulary() {
-        guard let data = try? Data(contentsOf: Self.vocabularyURL),
-              let words = try? JSONDecoder().decode([String].self, from: data) else { return }
-        vocabulary = words
+        vocabulary = HeyApexVocabularyBridge.loadAndSync(
+            localURL: Self.vocabularyURL,
+            sharedURL: Self.sharedVocabularyURL
+        )
     }
 
     func toggle(_ id: UUID, todo: UUID) {
@@ -628,7 +871,12 @@ final class NoteTaker: ObservableObject {
         panel.nameFieldStringValue = note.title.replacingOccurrences(of: "/", with: "-") + ".md"
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? markdown(note).write(to: url, atomically: true, encoding: .utf8)
+        do {
+            guard let data = markdown(note).data(using: .utf8) else { return }
+            try HeyApexVocabularyBridge.writeDataAtomically(data, to: url)
+        } catch {
+            appendAppLog("nb.log", "[Notetaker] could not export note markdown: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Files
@@ -643,11 +891,11 @@ final class NoteTaker: ObservableObject {
     private func save(_ note: Note) {
         do {
             let dir = Self.folder(for: note.id)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted]
-            try encoder.encode(note).write(to: dir.appendingPathComponent("note.json"), options: .atomic)
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(note)
+            try HeyApexVocabularyBridge.writeDataAtomically(data, to: dir.appendingPathComponent("note.json"))
         } catch {
             appendAppLog("nb.log", "[Notetaker] could not save a note: \(error.localizedDescription)")
         }
@@ -686,4 +934,5 @@ final class NoteTaker: ObservableObject {
         }
     }
 }
+#endif
 #endif

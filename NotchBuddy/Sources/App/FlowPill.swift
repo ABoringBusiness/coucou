@@ -1,4 +1,457 @@
 #if !APPSTORE
+import CoreGraphics
+import Foundation
+
+enum FlowPillEdge: String, CaseIterable, Identifiable {
+    case bottom, left, right
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .bottom: return String(localized: "flow.edge.bottom")
+        case .left:   return String(localized: "flow.edge.left")
+        case .right:  return String(localized: "flow.edge.right")
+        }
+    }
+}
+
+/// Hard invariant guard: the main `FlowPill` stays permanently locked at `.bottom`
+/// (`anchor == .bottom`), clamped horizontally inside `visibleFrame`, and never draggable.
+enum FlowPillBottomLock {
+    static let lockedAnchor: FlowPillEdge = .bottom
+    static let isDraggable: Bool = false
+
+    static func enforce(_ requested: FlowPillEdge) -> FlowPillEdge {
+        .bottom
+    }
+
+    static func clampedBottomOrigin(
+        pillSize: CGSize,
+        visibleFrame: CGRect,
+        bottomPadding: CGFloat = 2
+    ) -> CGPoint {
+        guard visibleFrame.width > 0, visibleFrame.height > 0 else {
+            return .zero
+        }
+        let idealX = visibleFrame.midX - pillSize.width * 0.5
+        let minX = visibleFrame.minX
+        let maxX = max(minX, visibleFrame.maxX - pillSize.width)
+        let clampedX = idealX.isFinite ? min(max(minX, idealX), maxX) : minX
+        let rawY = visibleFrame.minY + bottomPadding
+        let maxY = max(visibleFrame.minY, visibleFrame.maxY - pillSize.height)
+        let clampedY = rawY.isFinite ? min(max(visibleFrame.minY, rawY), maxY) : visibleFrame.minY
+        return CGPoint(x: round(clampedX), y: round(clampedY))
+    }
+}
+
+enum TrackerOverlayAnchor: String, CaseIterable, Identifiable, Codable, Sendable {
+    case topRight
+    case topEye
+    case topLeft
+    case bottomRight
+    case bottomLeft
+    case abovePill
+    case railOnly
+    case custom
+
+    static var floating: TrackerOverlayAnchor { .custom }
+
+    var id: String { rawValue }
+
+    static var presetCases: [TrackerOverlayAnchor] {
+        [.topRight, .topEye, .topLeft, .bottomRight, .bottomLeft, .abovePill, .railOnly]
+    }
+
+    static var magneticSnapAnchors: [TrackerOverlayAnchor] {
+        [.topLeft, .topEye, .topRight, .bottomLeft, .bottomRight]
+    }
+
+    var label: String {
+        switch self {
+        case .topRight:    return "Top Right Corner"
+        case .topEye:      return "Top · HeyApex Eye"
+        case .topLeft:     return "Top Left Corner"
+        case .bottomRight: return "Bottom Right Corner"
+        case .bottomLeft:  return "Bottom Left Corner"
+        case .abovePill:   return "Above Bottom Pill"
+        case .railOnly:    return "Pill Dot Only (No Overlay)"
+        case .custom:      return "Free Position (Dragged)"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .topRight:    return "Top R"
+        case .topEye:      return "Top Eye"
+        case .topLeft:     return "Top L"
+        case .bottomRight: return "Bot R"
+        case .bottomLeft:  return "Bot L"
+        case .abovePill:   return "Above Pill"
+        case .railOnly:    return "Pill Only"
+        case .custom:      return "Free"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .topRight:    return "arrow.up.right.square"
+        case .topEye:      return "menubar.dock.rectangle"
+        case .topLeft:     return "arrow.up.left.square"
+        case .bottomRight: return "arrow.down.right.square"
+        case .bottomLeft:  return "arrow.down.left.square"
+        case .abovePill:   return "dock.rectangle"
+        case .railOnly:    return "eye.slash"
+        case .custom:      return "arrow.up.and.down.and.arrow.left.and.right"
+        }
+    }
+}
+
+typealias HeyApexTrackerLocation = TrackerOverlayAnchor
+
+struct HeyApexTrackerDisplayPlacement: Codable, Equatable, Sendable {
+    var anchorRaw: String
+    var normalizedX: Double?
+    var normalizedY: Double?
+    var updatedAtMs: Int64
+
+    var anchor: TrackerOverlayAnchor {
+        TrackerOverlayAnchor(rawValue: anchorRaw) ?? .topRight
+    }
+
+    init(
+        anchor: TrackerOverlayAnchor,
+        normalizedX: Double? = nil,
+        normalizedY: Double? = nil,
+        updatedAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
+        self.anchorRaw = anchor.rawValue
+        self.normalizedX = normalizedX.map { $0.isFinite ? min(max(0, $0), 1) : 0.5 }
+        self.normalizedY = normalizedY.map { $0.isFinite ? min(max(0, $0), 1) : 0.5 }
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+enum HeyApexTrackerDisplayStore {
+    static let perDisplayKey = "heyApexTrackerPerDisplayPlacementsV1"
+    static let preferredDisplayUUIDKey = "heyApexTrackerPreferredDisplayUUID"
+
+    static func loadMap(from defaults: UserDefaults) -> [String: HeyApexTrackerDisplayPlacement] {
+        guard let data = defaults.data(forKey: perDisplayKey),
+              let decoded = try? JSONDecoder().decode([String: HeyApexTrackerDisplayPlacement].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    static func saveMap(_ map: [String: HeyApexTrackerDisplayPlacement], to defaults: UserDefaults) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(map) else { return }
+        defaults.set(data, forKey: perDisplayKey)
+    }
+
+    static func placement(
+        for displayUUID: String,
+        in defaults: UserDefaults,
+        fallbackAnchor: TrackerOverlayAnchor = .topRight,
+        fallbackNX: Double? = nil,
+        fallbackNY: Double? = nil
+    ) -> HeyApexTrackerDisplayPlacement {
+        let map = loadMap(from: defaults)
+        if !displayUUID.isEmpty, let saved = map[displayUUID] {
+            return saved
+        }
+        return HeyApexTrackerDisplayPlacement(
+            anchor: fallbackAnchor,
+            normalizedX: fallbackNX,
+            normalizedY: fallbackNY
+        )
+    }
+
+    static func savePlacement(
+        _ placement: HeyApexTrackerDisplayPlacement,
+        for displayUUID: String,
+        in defaults: UserDefaults
+    ) {
+        guard !displayUUID.isEmpty else { return }
+        var map = loadMap(from: defaults)
+        map[displayUUID] = placement
+        saveMap(map, to: defaults)
+        defaults.set(displayUUID, forKey: preferredDisplayUUIDKey)
+    }
+}
+
+enum HeyApexTrackerGeometry {
+    static let magneticSnapThreshold: CGFloat = 28
+    static let safeMargin: CGFloat = 6
+
+    enum DragSnapResolution: Equatable, Sendable {
+        case snapped(anchor: TrackerOverlayAnchor, origin: CGPoint, distance: CGFloat)
+        case floating(origin: CGPoint, normalizedX: Double, normalizedY: Double)
+    }
+
+    static func clampOrigin(
+        _ raw: CGPoint,
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        margin: CGFloat = safeMargin
+    ) -> CGPoint {
+        guard visibleFrame.width > 0, visibleFrame.height > 0 else {
+            return .zero
+        }
+        let safeW = max(0, panelSize.width.isFinite ? panelSize.width : 0)
+        let safeH = max(0, panelSize.height.isFinite ? panelSize.height : 0)
+
+        let lowX = visibleFrame.minX + margin
+        let highX = visibleFrame.maxX - safeW - margin
+        let clampedX: CGFloat
+        if lowX <= highX {
+            let candidateX = raw.x.isFinite ? raw.x : highX
+            clampedX = min(max(lowX, candidateX), highX)
+        } else {
+            let fallbackLowX = visibleFrame.minX
+            let fallbackHighX = max(fallbackLowX, visibleFrame.maxX - safeW)
+            let candidateX = raw.x.isFinite ? raw.x : visibleFrame.midX - safeW * 0.5
+            clampedX = min(max(fallbackLowX, candidateX), fallbackHighX)
+        }
+
+        let lowY = visibleFrame.minY + margin
+        let highY = visibleFrame.maxY - safeH - margin
+        let clampedY: CGFloat
+        if lowY <= highY {
+            let candidateY = raw.y.isFinite ? raw.y : highY
+            clampedY = min(max(lowY, candidateY), highY)
+        } else {
+            let fallbackLowY = visibleFrame.minY
+            let fallbackHighY = max(fallbackLowY, visibleFrame.maxY - safeH)
+            let candidateY = raw.y.isFinite ? raw.y : visibleFrame.midY - safeH * 0.5
+            clampedY = min(max(fallbackLowY, candidateY), fallbackHighY)
+        }
+
+        return CGPoint(x: round(clampedX), y: round(clampedY))
+    }
+
+    static func anchorOrigin(
+        for anchor: TrackerOverlayAnchor,
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        customNX: Double? = nil,
+        customNY: Double? = nil,
+        popoverOpen: Bool = false
+    ) -> CGPoint {
+        let effective = (anchor == .railOnly && popoverOpen) ? .abovePill : anchor
+        let raw: CGPoint
+        switch effective {
+        case .topRight:
+            raw = CGPoint(x: visibleFrame.maxX - panelSize.width - 10, y: visibleFrame.maxY - panelSize.height - 6)
+        case .topEye:
+            raw = CGPoint(x: visibleFrame.midX - panelSize.width * 0.5, y: visibleFrame.maxY - panelSize.height - 4)
+        case .topLeft:
+            raw = CGPoint(x: visibleFrame.minX + 10, y: visibleFrame.maxY - panelSize.height - 6)
+        case .bottomRight:
+            raw = CGPoint(x: visibleFrame.maxX - panelSize.width - 10, y: visibleFrame.minY + 8)
+        case .bottomLeft:
+            raw = CGPoint(x: visibleFrame.minX + 10, y: visibleFrame.minY + 8)
+        case .abovePill, .railOnly:
+            raw = CGPoint(x: visibleFrame.midX - panelSize.width * 0.5, y: visibleFrame.minY + 42)
+        case .custom:
+            if let nx = customNX, let ny = customNY, nx.isFinite, ny.isFinite {
+                let clampedNX = CGFloat(min(max(0, nx), 1))
+                let clampedNY = CGFloat(min(max(0, ny), 1))
+                let spanX = max(1, visibleFrame.width - panelSize.width)
+                let spanY = max(1, visibleFrame.height - panelSize.height)
+                raw = CGPoint(
+                    x: visibleFrame.minX + clampedNX * spanX,
+                    y: visibleFrame.minY + clampedNY * spanY
+                )
+            } else {
+                raw = CGPoint(x: visibleFrame.maxX - panelSize.width - 10, y: visibleFrame.maxY - panelSize.height - 6)
+            }
+        }
+        let margin: CGFloat = (effective == .topEye) ? 4 : safeMargin
+        return clampOrigin(raw, panelSize: panelSize, visibleFrame: visibleFrame, margin: margin)
+    }
+
+    static func normalizedCoordinates(
+        for origin: CGPoint,
+        panelSize: CGSize,
+        visibleFrame: CGRect
+    ) -> (nx: Double, ny: Double) {
+        let clamped = clampOrigin(origin, panelSize: panelSize, visibleFrame: visibleFrame)
+        let spanX = max(1, visibleFrame.width - panelSize.width)
+        let spanY = max(1, visibleFrame.height - panelSize.height)
+        let rawNX = Double((clamped.x - visibleFrame.minX) / spanX)
+        let rawNY = Double((clamped.y - visibleFrame.minY) / spanY)
+        let nx = rawNX.isFinite ? min(max(0, rawNX), 1) : 1
+        let ny = rawNY.isFinite ? min(max(0, rawNY), 1) : 1
+        return (nx, ny)
+    }
+
+    static func resolveDragRelease(
+        panelFrame: CGRect,
+        visibleFrame: CGRect,
+        snapThreshold: CGFloat = magneticSnapThreshold
+    ) -> DragSnapResolution {
+        let clamped = clampOrigin(panelFrame.origin, panelSize: panelFrame.size, visibleFrame: visibleFrame)
+        var bestMatch: (anchor: TrackerOverlayAnchor, origin: CGPoint, distance: CGFloat)?
+
+        for candidate in TrackerOverlayAnchor.magneticSnapAnchors {
+            let target = anchorOrigin(for: candidate, panelSize: panelFrame.size, visibleFrame: visibleFrame)
+            let dist = hypot(clamped.x - target.x, clamped.y - target.y)
+            if dist <= snapThreshold {
+                if let currentBest = bestMatch {
+                    if dist < currentBest.distance {
+                        bestMatch = (candidate, target, dist)
+                    }
+                } else {
+                    bestMatch = (candidate, target, dist)
+                }
+            }
+        }
+
+        if let bestMatch {
+            return .snapped(anchor: bestMatch.anchor, origin: bestMatch.origin, distance: bestMatch.distance)
+        }
+
+        let norm = normalizedCoordinates(for: clamped, panelSize: panelFrame.size, visibleFrame: visibleFrame)
+        return .floating(origin: clamped, normalizedX: norm.nx, normalizedY: norm.ny)
+    }
+
+    static func isFullscreenPresentation(
+        screenFrame: CGRect,
+        visibleFrame: CGRect,
+        frontmostBundleID: String?,
+        menuBarVisible: Bool = true,
+        hasFullscreenWindowOnScreen: Bool = false
+    ) -> Bool {
+        guard screenFrame.width > 0, screenFrame.height > 0 else { return false }
+        if frontmostBundleID == "com.apple.finder" {
+            return false
+        }
+        if visibleFrame.height >= screenFrame.height - 2.0 {
+            return true
+        }
+        if !menuBarVisible {
+            return true
+        }
+        if hasFullscreenWindowOnScreen {
+            return true
+        }
+        return false
+    }
+
+    static func resolveAutoDodge(
+        normalOrigin: CGPoint,
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        autoDodgeEnabled: Bool,
+        isFullscreenPresentation: Bool,
+        isHovered: Bool,
+        popoverOpen: Bool
+    ) -> (origin: CGPoint, alpha: CGFloat, isDodging: Bool) {
+        let clampedNormal = clampOrigin(normalOrigin, panelSize: panelSize, visibleFrame: visibleFrame)
+        guard autoDodgeEnabled, isFullscreenPresentation, !popoverOpen else {
+            return (clampedNormal, 1.0, false)
+        }
+        let tuckedRaw = CGPoint(
+            x: visibleFrame.maxX - panelSize.width - 8,
+            y: visibleFrame.maxY - panelSize.height - 6
+        )
+        let tucked = clampOrigin(tuckedRaw, panelSize: panelSize, visibleFrame: visibleFrame, margin: 4)
+        let alpha: CGFloat = isHovered ? 1.0 : 0.55
+        return (tucked, alpha, true)
+    }
+}
+
+enum HeyApexTrackerIdleMath {
+    static let idleThresholdSeconds: TimeInterval = 300
+
+    struct TrimResult: Equatable, Sendable {
+        var trimmedMs: Int64
+        var keptElapsedMs: Int64
+        var adjustedStartedAtMs: Int64
+    }
+
+    static func evaluateIdleSeconds(
+        hidIdleSeconds: TimeInterval,
+        startedAtMs: Int64,
+        nowMs: Int64,
+        previouslyLatchedIdleSeconds: Int,
+        thresholdSeconds: TimeInterval = idleThresholdSeconds
+    ) -> Int {
+        guard startedAtMs > 0, nowMs > startedAtMs else { return 0 }
+        let sessionElapsedSec = max(0, Double(nowMs - startedAtMs) / 1000.0)
+        let safeHid = hidIdleSeconds.isFinite ? max(0, hidIdleSeconds) : 0
+        let effectiveIdle = min(safeHid, sessionElapsedSec)
+        if effectiveIdle >= thresholdSeconds {
+            return max(previouslyLatchedIdleSeconds, Int(effectiveIdle.rounded(.down)))
+        }
+        return max(0, previouslyLatchedIdleSeconds)
+    }
+
+    static func computeTrim(
+        startedAtMs: Int64,
+        nowMs: Int64,
+        idleSeconds: Int
+    ) -> TrimResult {
+        guard startedAtMs > 0, nowMs > startedAtMs else {
+            return TrimResult(trimmedMs: 0, keptElapsedMs: 0, adjustedStartedAtMs: max(0, startedAtMs))
+        }
+        let elapsedMs = max(0, nowMs - startedAtMs)
+        guard idleSeconds > 0 else {
+            return TrimResult(trimmedMs: 0, keptElapsedMs: elapsedMs, adjustedStartedAtMs: startedAtMs)
+        }
+        let requestedTrimMs = Int64(idleSeconds) * 1000
+        let trimmedMs = min(elapsedMs, requestedTrimMs)
+        let keptElapsedMs = max(0, elapsedMs - trimmedMs)
+        let adjustedStartedAtMs = nowMs - keptElapsedMs
+        return TrimResult(
+            trimmedMs: trimmedMs,
+            keptElapsedMs: keptElapsedMs,
+            adjustedStartedAtMs: adjustedStartedAtMs
+        )
+    }
+
+    static func formatIdleDuration(seconds: Int) -> String {
+        let totalMinutes = max(1, seconds / 60)
+        let hours = totalMinutes / 60
+        let mins = totalMinutes % 60
+        return hours > 0 ? "\(hours)h \(mins)m" : "\(mins)m"
+    }
+}
+
+enum HeyApexRecentTasksHelper {
+    static func quickSwitchTasks(
+        bridged: [String],
+        local: [String],
+        activeTask: String,
+        isRunningOrPaused: Bool,
+        limit: Int = 3
+    ) -> [String] {
+        guard limit > 0 else { return [] }
+        let activeKey = activeTask.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var seen = Set<String>()
+        var out: [String] = []
+        for candidate in local + bridged {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  trimmed.caseInsensitiveCompare("Untitled work") != .orderedSame else {
+                continue
+            }
+            let key = trimmed.lowercased()
+            if isRunningOrPaused && !activeKey.isEmpty && key == activeKey {
+                continue
+            }
+            if seen.insert(key).inserted {
+                out.append(trimmed)
+                if out.count >= limit { break }
+            }
+        }
+        return out
+    }
+}
+
+#if !HEYAPEX_STANDALONE_UNIT_TESTS
 import AppKit
 import Combine
 import SwiftUI
@@ -85,75 +538,6 @@ enum HeyApexHost {
             )
         } else if let url = URL(string: deepLink) {
             NSWorkspace.shared.open(url)
-        }
-    }
-}
-
-enum FlowPillEdge: String, CaseIterable, Identifiable {
-    case bottom, left, right
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .bottom: return String(localized: "flow.edge.bottom")
-        case .left:   return String(localized: "flow.edge.left")
-        case .right:  return String(localized: "flow.edge.right")
-        }
-    }
-}
-
-enum TrackerOverlayAnchor: String, CaseIterable, Identifiable {
-    case topRight
-    case topEye
-    case topLeft
-    case bottomRight
-    case bottomLeft
-    case abovePill
-    case railOnly
-    case custom
-
-    var id: String { rawValue }
-
-    static var presetCases: [TrackerOverlayAnchor] {
-        [.topRight, .topEye, .topLeft, .bottomRight, .bottomLeft, .abovePill, .railOnly]
-    }
-
-    var label: String {
-        switch self {
-        case .topRight:    return "Top Right Corner"
-        case .topEye:      return "Top · HeyApex Eye"
-        case .topLeft:     return "Top Left Corner"
-        case .bottomRight: return "Bottom Right Corner"
-        case .bottomLeft:  return "Bottom Left Corner"
-        case .abovePill:   return "Above Bottom Pill"
-        case .railOnly:    return "Pill Dot Only (No Overlay)"
-        case .custom:      return "Free Position (Dragged)"
-        }
-    }
-
-    var shortLabel: String {
-        switch self {
-        case .topRight:    return "Top R"
-        case .topEye:      return "Top Eye"
-        case .topLeft:     return "Top L"
-        case .bottomRight: return "Bot R"
-        case .bottomLeft:  return "Bot L"
-        case .abovePill:   return "Above Pill"
-        case .railOnly:    return "Pill Only"
-        case .custom:      return "Free"
-        }
-    }
-
-    var iconName: String {
-        switch self {
-        case .topRight:    return "arrow.up.right.square"
-        case .topEye:      return "menubar.dock.rectangle"
-        case .topLeft:     return "arrow.up.left.square"
-        case .bottomRight: return "arrow.down.right.square"
-        case .bottomLeft:  return "arrow.down.left.square"
-        case .abovePill:   return "dock.rectangle"
-        case .railOnly:    return "eye.slash"
-        case .custom:      return "arrow.up.and.down.and.arrow.left.and.right"
         }
     }
 }
@@ -387,7 +771,14 @@ final class FlowPillModel: ObservableObject {
     @Published var tapKeyRaw = "option"
     @Published var liveTranscript = ""
     @Published var targetAppName: String? = nil
-    @Published var edge: FlowPillEdge = .bottom
+    var anchor: FlowPillEdge { FlowPillBottomLock.lockedAnchor }
+    @Published var edge: FlowPillEdge = FlowPillBottomLock.lockedAnchor {
+        didSet {
+            if edge != FlowPillBottomLock.lockedAnchor {
+                edge = FlowPillBottomLock.lockedAnchor
+            }
+        }
+    }
     @Published var noteHours = false
     @Published var markKind: HeyApexPillMarkKind = {
         if let raw = UserDefaults.standard.string(forKey: FlowPillModel.markDefaultsKey),
@@ -2314,6 +2705,10 @@ struct FlowPillView: View {
                 if model.markPickerOpen { model.markPickerOpen = false }
             }
         }
+        .onDisappear {
+            pickerCloseTask?.cancel()
+            pickerCloseTask = nil
+        }
     }
 
     private var bubbleAnchor: UnitPoint {
@@ -2457,6 +2852,19 @@ struct FlowPillView: View {
     }
 
     @ViewBuilder private var trackerLocationMenuItems: some View {
+        let quickTasks = HeyApexTrackerOverlayController.shared.quickSwitchTasks(for: hudSync.counts.tracker)
+        if !quickTasks.isEmpty {
+            Section("Quick-Switch Recent Task") {
+                ForEach(quickTasks, id: \.self) { recentTask in
+                    Button {
+                        HeyApexTrackerOverlayController.shared.quickSwitchToTask(recentTask, tracker: hudSync.counts.tracker)
+                    } label: {
+                        Label(recentTask, systemImage: "bolt.fill")
+                    }
+                }
+            }
+            Divider()
+        }
         ForEach(TrackerOverlayAnchor.presetCases) { loc in
             Button {
                 HeyApexTrackerOverlayController.shared.setAnchor(loc)
@@ -2473,6 +2881,16 @@ struct FlowPillView: View {
             Label("Free Position (Dragged)", systemImage: "checkmark")
             Button("Reset Timer to Top Right") {
                 HeyApexTrackerOverlayController.shared.setAnchor(.topRight)
+            }
+        }
+        Divider()
+        Button {
+            HeyApexTrackerOverlayController.shared.toggleAutoDodgeFullscreen()
+        } label: {
+            if HeyApexTrackerOverlayController.shared.autoDodgeFullscreen {
+                Label("Auto-Dodge Fullscreen Presentations", systemImage: "checkmark")
+            } else {
+                Label("Auto-Dodge Fullscreen Presentations", systemImage: "rectangle.inset.topright.filled")
             }
         }
     }
@@ -3564,6 +3982,22 @@ private final class FlowDragGripNSView: NSView {
     private var startMouse: NSPoint = .zero
     private var didMove = false
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configureAccessibility()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configureAccessibility()
+    }
+
+    private func configureAccessibility() {
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Drag Time Tracker or open location picker")
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
@@ -3635,11 +4069,16 @@ private struct HeyApexLiveTimerCapsule: View {
     let onExpand: () -> Void
     let onAction: (String) -> Void
 
+    @ObservedObject private var overlay = HeyApexTrackerOverlayController.shared
+
     var body: some View {
         let shape = CssStadiumShape(maxRadius: 11)
         let mint = Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
         let amber = Color(red: 255 / 255, green: 176 / 255, blue: 32 / 255)
         let coral = Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255)
+        let compactForFullscreen = overlay.isDodgingFullscreen && !overlay.overlayHovered && overlay.detectedIdleSeconds == 0
+        let effectiveStartMs = overlay.effectiveStartedAtMs(for: tracker)
+        let quickTasks = overlay.quickSwitchTasks(for: tracker)
 
         HStack(spacing: 5.5) {
             ZStack {
@@ -3651,16 +4090,17 @@ private struct HeyApexLiveTimerCapsule: View {
                 FlowPillDragGrip(onTap: onExpand)
             }
             .frame(width: 19, height: 19)
-            .help("Drag anywhere on screen, or click to choose a corner / Top HeyApex Eye")
+            .help("Drag anywhere on screen (snaps within 28pt of corners), or click for options")
+            .accessibilityLabel("Drag Time Tracker or open Time Tracker Popover")
 
             Button(action: onExpand) {
                 HStack(spacing: 5.5) {
                     Circle()
-                        .fill(tracker.running ? mint : amber)
+                        .fill(overlay.detectedIdleSeconds >= 300 ? amber : (tracker.running ? mint : amber))
                         .frame(width: 6, height: 6)
-                    if tracker.running && tracker.startedAtMs > 0 {
+                    if tracker.running && effectiveStartMs > 0 {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text(HeyApexTrackerClockFmt.hhmmss(from: tracker.startedAtMs, now: ctx.date))
+                            Text(HeyApexTrackerClockFmt.hhmmss(from: effectiveStartMs, now: ctx.date))
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                 .foregroundColor(primaryInk)
                         }
@@ -3672,71 +4112,125 @@ private struct HeyApexLiveTimerCapsule: View {
                     let summary = [tracker.issueKey, tracker.projectName, tracker.task]
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                         .first { !$0.isEmpty } ?? "Session"
-                    Text("· \(summary)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(secondaryInk)
-                        .lineLimit(1)
-                        .frame(maxWidth: 118, alignment: .leading)
-                    if tracker.running {
-                        Text("\(tracker.activityPct)%")
-                            .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                            .foregroundColor(mint)
-                            .padding(.horizontal, 4.5)
-                            .frame(height: 15)
-                            .background(Capsule().fill(mint.opacity(0.16)))
+                    if !compactForFullscreen {
+                        Text("· \(summary)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(secondaryInk)
+                            .lineLimit(1)
+                            .frame(maxWidth: overlay.detectedIdleSeconds >= 300 ? 78 : 118, alignment: .leading)
+                        if tracker.running && overlay.detectedIdleSeconds == 0 {
+                            Text("\(tracker.activityPct)%")
+                                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                .foregroundColor(mint)
+                                .padding(.horizontal, 4.5)
+                                .frame(height: 15)
+                                .background(Capsule().fill(mint.opacity(0.16)))
+                        }
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Open Time Tracker Details")
+            .accessibilityValue(tracker.running ? "Running" : "Paused")
 
-            Button {
-                onAction(tracker.running ? "tracker:pause" : "tracker:resume")
-            } label: {
-                Image(systemName: tracker.running ? "pause.fill" : "play.fill")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundColor(primaryInk)
-                    .frame(width: 19, height: 19)
-                    .background(Circle().fill(chipHoverFill))
-            }
-            .buttonStyle(.plain)
-            .help(tracker.running ? "Pause timer (⌘⌥⌃P)" : "Resume timer (⌘⌥⌃P)")
+            if overlay.detectedIdleSeconds >= 300 {
+                HStack(spacing: 3.5) {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: "moon.zzz.fill")
+                            .font(.system(size: 8, weight: .bold))
+                        Text("Idle \(HeyApexTrackerIdleMath.formatIdleDuration(seconds: overlay.detectedIdleSeconds))")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                    }
+                    .foregroundColor(amber)
+                    .padding(.horizontal, 5)
+                    .frame(height: 17)
+                    .background(Capsule().fill(amber.opacity(0.16)))
 
-            Button {
-                onAction("tracker:stop")
-            } label: {
-                Image(systemName: "stop.fill")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(coral)
-                    .frame(width: 19, height: 19)
-                    .background(Circle().fill(coral.opacity(0.15)))
-            }
-            .buttonStyle(.plain)
-            .help("Stop timer (⌘⌥⌃T)")
+                    Button {
+                        overlay.keepIdleTime()
+                    } label: {
+                        Text("Keep Idle")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(primaryInk)
+                            .padding(.horizontal, 5.5)
+                            .frame(height: 17)
+                            .background(Capsule().fill(chipHoverFill))
+                            .overlay(Capsule().strokeBorder(hairline, lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Keep idle time on current session")
+                    .accessibilityLabel("Keep Idle Time")
 
-            Button {
-                onAction("tracker:blur:toggle")
-            } label: {
-                Image(systemName: tracker.blurFrames ? "eye.slash.fill" : "eye")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundColor(tracker.blurFrames ? mint : secondaryInk)
-                    .frame(width: 19, height: 19)
-                    .background(Circle().fill(tracker.blurFrames ? mint.opacity(0.16) : chipHoverFill))
+                    Button {
+                        overlay.trimIdleTime(for: tracker)
+                    } label: {
+                        Text("Trim Idle")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(Color(red: 28 / 255, green: 16 / 255, blue: 0 / 255))
+                            .padding(.horizontal, 5.5)
+                            .frame(height: 17)
+                            .background(Capsule().fill(amber))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Deduct idle minutes from current running session")
+                    .accessibilityLabel("Trim Idle Time")
+                }
             }
-            .buttonStyle(.plain)
-            .help(tracker.blurFrames ? "Screenshot blur ON (⌘⌥⌃U)" : "Screenshot blur OFF (⌘⌥⌃U)")
 
-            Button {
-                HeyApexTrackerOverlayController.shared.minimizeCapsuleToPillDot()
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundColor(secondaryInk)
-                    .frame(width: 19, height: 19)
-                    .background(Circle().fill(chipHoverFill))
+            if !compactForFullscreen {
+                Button {
+                    onAction(tracker.running ? "tracker:pause" : "tracker:resume")
+                } label: {
+                    Image(systemName: tracker.running ? "pause.fill" : "play.fill")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundColor(primaryInk)
+                        .frame(width: 19, height: 19)
+                        .background(Circle().fill(chipHoverFill))
+                }
+                .buttonStyle(.plain)
+                .help(tracker.running ? "Pause timer (⌘⌥⌃P)" : "Resume timer (⌘⌥⌃P)")
+                .accessibilityLabel(tracker.running ? "Pause Time Tracker" : "Resume Time Tracker")
+
+                Button {
+                    onAction("tracker:stop")
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(coral)
+                        .frame(width: 19, height: 19)
+                        .background(Circle().fill(coral.opacity(0.15)))
+                }
+                .buttonStyle(.plain)
+                .help("Stop timer (⌘⌥⌃T)")
+                .accessibilityLabel("Stop Time Tracker")
+
+                Button {
+                    onAction("tracker:blur:toggle")
+                } label: {
+                    Image(systemName: tracker.blurFrames ? "eye.slash.fill" : "eye")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(tracker.blurFrames ? mint : secondaryInk)
+                        .frame(width: 19, height: 19)
+                        .background(Circle().fill(tracker.blurFrames ? mint.opacity(0.16) : chipHoverFill))
+                }
+                .buttonStyle(.plain)
+                .help(tracker.blurFrames ? "Screenshot blur ON (⌘⌥⌃U)" : "Screenshot blur OFF (⌘⌥⌃U)")
+                .accessibilityLabel(tracker.blurFrames ? "Disable Screenshot Blur" : "Enable Screenshot Blur")
+
+                Button {
+                    HeyApexTrackerOverlayController.shared.minimizeCapsuleToPillDot()
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundColor(secondaryInk)
+                        .frame(width: 19, height: 19)
+                        .background(Circle().fill(chipHoverFill))
+                }
+                .buttonStyle(.plain)
+                .help("Hide floating timer (keeps green running dot on bottom pill)")
+                .accessibilityLabel("Minimize Floating Timer to Bottom Pill Indicator")
             }
-            .buttonStyle(.plain)
-            .help("Hide floating timer (keeps green running dot on bottom pill)")
         }
         .padding(.leading, 6)
         .padding(.trailing, 6)
@@ -3760,11 +4254,35 @@ private struct HeyApexLiveTimerCapsule: View {
                 if isLiquidGlass {
                     LiquidGlassBezelOverlay(shape: shape, prominent: false)
                 } else {
-                    shape.strokeBorder(hairline, lineWidth: 1)
+                    shape.strokeBorder(overlay.detectedIdleSeconds >= 300 ? amber.opacity(0.55) : hairline, lineWidth: 1)
                 }
             }
         )
+        .onHover { inside in
+            overlay.setOverlayHovered(inside)
+        }
         .contextMenu {
+            if overlay.detectedIdleSeconds >= 300 {
+                Section("Idle Time Detected (\(HeyApexTrackerIdleMath.formatIdleDuration(seconds: overlay.detectedIdleSeconds)))") {
+                    Button("Keep Idle") {
+                        overlay.keepIdleTime()
+                    }
+                    Button("Trim Idle") {
+                        overlay.trimIdleTime(for: tracker)
+                    }
+                }
+            }
+            if !quickTasks.isEmpty {
+                Section("Quick-Switch Recent Task") {
+                    ForEach(quickTasks, id: \.self) { recentTask in
+                        Button {
+                            overlay.quickSwitchToTask(recentTask, tracker: tracker)
+                        } label: {
+                            Label(recentTask, systemImage: "bolt.fill")
+                        }
+                    }
+                }
+            }
             Section("Timer Widget Location (Bottom Pill Stays Fixed)") {
                 ForEach(TrackerOverlayAnchor.presetCases) { loc in
                     Button {
@@ -3775,6 +4293,16 @@ private struct HeyApexLiveTimerCapsule: View {
                         } else {
                             Label(loc.label, systemImage: loc.iconName)
                         }
+                    }
+                }
+                Divider()
+                Button {
+                    overlay.toggleAutoDodgeFullscreen()
+                } label: {
+                    if overlay.autoDodgeFullscreen {
+                        Label("Auto-Dodge Fullscreen Presentations", systemImage: "checkmark")
+                    } else {
+                        Label("Auto-Dodge Fullscreen Presentations", systemImage: "rectangle.inset.topright.filled")
                     }
                 }
             }
@@ -3805,6 +4333,8 @@ private struct HeyApexTrackerPopover: View {
     @State private var manualMinutes: Int = 30
     @State private var statusBanner: String? = nil
     @State private var statusSeq: Int = 0
+    @State private var flashTask: Task<Void, Never>? = nil
+    @State private var autoCloseTask: Task<Void, Never>? = nil
     @FocusState private var taskFocused: Bool
 
     private static let cardWidth: CGFloat = 336
@@ -3836,8 +4366,10 @@ private struct HeyApexTrackerPopover: View {
         statusSeq += 1
         let token = statusSeq
         statusBanner = msg
-        Task { @MainActor in
+        flashTask?.cancel()
+        flashTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(2100))
+            guard !Task.isCancelled else { return }
             if statusSeq == token {
                 statusBanner = nil
             }
@@ -3854,6 +4386,7 @@ private struct HeyApexTrackerPopover: View {
     private func saveTaskIfChanged() {
         let desc = taskDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !desc.isEmpty else { return }
+        overlay.recordRecentTask(desc)
         if desc != tracker.task {
             dispatch("tracker:task", ["description": desc])
         }
@@ -3861,6 +4394,9 @@ private struct HeyApexTrackerPopover: View {
 
     private func startFromDraft() {
         let desc = taskDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !desc.isEmpty {
+            overlay.recordRecentTask(desc)
+        }
         let pid = !selectedProjectId.isEmpty ? selectedProjectId : tracker.projectId
         var payload: [String: Any] = [
             "billable": billableDraft
@@ -3868,14 +4404,19 @@ private struct HeyApexTrackerPopover: View {
         if !desc.isEmpty { payload["description"] = desc }
         if !pid.isEmpty { payload["projectId"] = pid }
         dispatch("tracker:start", payload)
-        Task { @MainActor in
+        autoCloseTask?.cancel()
+        autoCloseTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
             HeyApexTrackerOverlayController.shared.closePopover()
         }
     }
 
     private func submitManualEntry() {
         let desc = taskDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !desc.isEmpty {
+            overlay.recordRecentTask(desc)
+        }
         let pid = !selectedProjectId.isEmpty ? selectedProjectId : tracker.projectId
         var payload: [String: Any] = [
             "durationMin": manualMinutes,
@@ -3898,13 +4439,15 @@ private struct HeyApexTrackerPopover: View {
 
     @ViewBuilder
     private var headerTitleRegion: some View {
+        let effectiveStartMs = overlay.effectiveStartedAtMs(for: tracker)
+        let effectiveToday = overlay.effectiveTodayMs(for: tracker)
         HStack(spacing: 5.5) {
             Circle()
                 .fill(tracker.running ? mint : (tracker.paused ? amber : secondaryInk.opacity(0.45)))
                 .frame(width: 7, height: 7)
-            if tracker.running && tracker.startedAtMs > 0 {
+            if tracker.running && effectiveStartMs > 0 {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(HeyApexTrackerClockFmt.hhmmss(from: tracker.startedAtMs, now: ctx.date))
+                    Text(HeyApexTrackerClockFmt.hhmmss(from: effectiveStartMs, now: ctx.date))
                         .font(.system(size: 15, weight: .bold).monospacedDigit())
                         .foregroundColor(primaryInk)
                 }
@@ -3922,7 +4465,7 @@ private struct HeyApexTrackerPopover: View {
                     .background(Capsule().fill(mint.opacity(0.15)))
             }
             Spacer(minLength: 4)
-            Text("Today \(HeyApexTrackerClockFmt.shortDuration(ms: tracker.todayMs))")
+            Text("Today \(HeyApexTrackerClockFmt.shortDuration(ms: effectiveToday))")
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                 .foregroundColor(secondaryInk)
         }
@@ -3951,6 +4494,7 @@ private struct HeyApexTrackerPopover: View {
             }
             .frame(width: 20, height: 20)
             .help("Drag to move timer anywhere, or click to choose corner / Top Eye / Pill Dot Only")
+            .accessibilityLabel("Toggle Time Tracker Screen Anchor Picker")
 
             Button {
                 billableDraft.toggle()
@@ -3966,7 +4510,9 @@ private struct HeyApexTrackerPopover: View {
                     )
             }
             .buttonStyle(.plain)
-            .help(isBillableActive ? "Billable (click to toggle)" : "Non-billable (click to toggle)")
+            .keyboardShortcut("b", modifiers: [.command])
+            .help(isBillableActive ? "Billable (⌘B to toggle)" : "Non-billable (⌘B to toggle)")
+            .accessibilityLabel(isBillableActive ? "Billable Session, click to mark non-billable" : "Non-Billable Session, click to mark billable")
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -3976,6 +4522,9 @@ private struct HeyApexTrackerPopover: View {
                     .background(Circle().fill(chipHoverFill))
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .help("Close Time Tracker Popover (Esc)")
+            .accessibilityLabel("Close Time Tracker Popover")
         }
     }
 
@@ -3984,7 +4533,7 @@ private struct HeyApexTrackerPopover: View {
         if locationDrawerOpen {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text("Timer location · bottom pill stays fixed")
+                    Text("Timer location · per-display memory · 28pt snap")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(secondaryInk)
                     Spacer()
@@ -3998,6 +4547,30 @@ private struct HeyApexTrackerPopover: View {
                 let botRow: [TrackerOverlayAnchor] = [.bottomLeft, .abovePill, .bottomRight, .railOnly]
                 locationChipRow(topRow)
                 locationChipRow(botRow)
+
+                Button {
+                    overlay.toggleAutoDodgeFullscreen()
+                    flash(overlay.autoDodgeFullscreen ? "Fullscreen auto-dodge enabled" : "Fullscreen auto-dodge off")
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: overlay.autoDodgeFullscreen ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(overlay.autoDodgeFullscreen ? mint : secondaryInk)
+                        Text("Auto-dodge fullscreen video & presentations")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundColor(overlay.autoDodgeFullscreen ? primaryInk : secondaryInk)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(overlay.autoDodgeFullscreen ? mint.opacity(0.12) : chipHoverFill)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Auto-Dodge Fullscreen Presentations")
+                .accessibilityValue(overlay.autoDodgeFullscreen ? "Enabled" : "Disabled")
             }
             .padding(7)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(isLight ? Color.black.opacity(0.035) : Color.white.opacity(0.05)))
@@ -4025,13 +4598,59 @@ private struct HeyApexTrackerPopover: View {
                     .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(chosen ? mint.opacity(0.48) : Color.clear, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Move Time Tracker to \(loc.label)")
+                .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : [.isButton])
             }
         }
     }
 
     @ViewBuilder
     private var idleBannerBar: some View {
-        if tracker.idleStopped {
+        if overlay.detectedIdleSeconds >= 300 {
+            let idleLabel = HeyApexTrackerIdleMath.formatIdleDuration(seconds: overlay.detectedIdleSeconds)
+            HStack(spacing: 6) {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(amber)
+                Text("Idle \(idleLabel) detected")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundColor(primaryInk)
+                Spacer(minLength: 4)
+                Button {
+                    overlay.keepIdleTime()
+                    flash("Kept \(idleLabel) idle time")
+                } label: {
+                    Text("Keep Idle")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(primaryInk)
+                        .padding(.horizontal, 7)
+                        .frame(height: 19)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(chipHoverFill))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(hairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Keep Idle Time")
+
+                Button {
+                    let trimmed = overlay.trimIdleTime(for: tracker)
+                    let mins = max(1, Int(trimmed / 60_000))
+                    flash("Trimmed \(mins)m idle time")
+                } label: {
+                    Text("Trim Idle")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(Color(red: 28 / 255, green: 16 / 255, blue: 0 / 255))
+                        .padding(.horizontal, 7)
+                        .frame(height: 19)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(amber))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Trim Idle Time")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5.5)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(amber.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(amber.opacity(0.38), lineWidth: 1))
+        } else if tracker.idleStopped {
             HStack(spacing: 6) {
                 Image(systemName: "moon.zzz.fill")
                     .font(.system(size: 10))
@@ -4046,6 +4665,7 @@ private struct HeyApexTrackerPopover: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundColor(amber)
+                .accessibilityLabel("Open Manual Time Entry")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
@@ -4061,6 +4681,7 @@ private struct HeyApexTrackerPopover: View {
                 .focused($taskFocused)
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundColor(primaryInk)
+                .accessibilityLabel("Current Task Description")
                 .onSubmit {
                     if tracker.running || tracker.paused {
                         saveTaskIfChanged()
@@ -4082,6 +4703,7 @@ private struct HeyApexTrackerPopover: View {
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(mint))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Save Task Description")
             }
         }
         .padding(.horizontal, 8.5)
@@ -4098,22 +4720,49 @@ private struct HeyApexTrackerPopover: View {
 
     @ViewBuilder
     private var recentTasksBar: some View {
-        if !tracker.running && !tracker.recentTasks.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
+        let quickTasks = overlay.quickSwitchTasks(for: tracker)
+        if !quickTasks.isEmpty {
+            VStack(alignment: .leading, spacing: 3.5) {
                 HStack(spacing: 4) {
-                    ForEach(Array(tracker.recentTasks.prefix(4)), id: \.self) { recent in
-                        Button {
-                            taskDraft = recent
-                        } label: {
-                            Text(recent)
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundColor(secondaryInk)
-                                .lineLimit(1)
-                                .padding(.horizontal, 6.5)
-                                .frame(height: 18)
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(mint)
+                    Text("1-tap switch:")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundColor(secondaryInk)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(quickTasks, id: \.self) { recent in
+                            Button {
+                                taskDraft = recent
+                                taskFocused = false
+                                let feedback = overlay.quickSwitchToTask(
+                                    recent,
+                                    tracker: tracker,
+                                    projectId: !selectedProjectId.isEmpty ? selectedProjectId : tracker.projectId,
+                                    billable: isBillableActive
+                                )
+                                flash(feedback)
+                            } label: {
+                                HStack(spacing: 3.5) {
+                                    Circle()
+                                        .fill(mint.opacity(0.85))
+                                        .frame(width: 4.5, height: 4.5)
+                                    Text(recent)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundColor(primaryInk)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 7.5)
+                                .frame(height: 20)
                                 .background(Capsule().fill(chipHoverFill))
+                                .overlay(Capsule().strokeBorder(hairline, lineWidth: 0.8))
+                            }
+                            .buttonStyle(.plain)
+                            .help("1-click switch to \"\(recent)\"")
+                            .accessibilityLabel("Quick switch to task \(recent)")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -4174,6 +4823,8 @@ private struct HeyApexTrackerPopover: View {
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(hairline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .accessibilityLabel("Pause Time Tracker")
 
                 Button {
                     saveTaskIfChanged()
@@ -4189,6 +4840,8 @@ private struct HeyApexTrackerPopover: View {
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(coral))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: [.command])
+                .accessibilityLabel("Stop Time Tracker")
             } else if tracker.paused {
                 Button {
                     saveTaskIfChanged()
@@ -4204,6 +4857,8 @@ private struct HeyApexTrackerPopover: View {
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(mint))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .accessibilityLabel("Resume Time Tracker")
 
                 Button {
                     saveTaskIfChanged()
@@ -4217,6 +4872,8 @@ private struct HeyApexTrackerPopover: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(chipHoverFill))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: [.command])
+                .accessibilityLabel("Stop Time Tracker")
             } else {
                 Button {
                     startFromDraft()
@@ -4231,6 +4888,8 @@ private struct HeyApexTrackerPopover: View {
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(mint))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: [.command])
+                .accessibilityLabel("Start Time Tracker")
             }
 
             Button {
@@ -4245,7 +4904,9 @@ private struct HeyApexTrackerPopover: View {
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(manualDrawerOpen ? mint.opacity(0.5) : hairline, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .help("Add manual time entry")
+            .keyboardShortcut("m", modifiers: [.command])
+            .help("Add manual time entry (⌘M)")
+            .accessibilityLabel("Toggle Manual Time Entry Drawer")
         }
     }
 
@@ -4440,9 +5101,17 @@ private struct HeyApexTrackerPopover: View {
         .background(popoverBackdrop(cardShape))
         .overlay(popoverBorder(cardShape))
         .onAppear {
+            autoCloseTask?.cancel()
+            autoCloseTask = nil
             taskDraft = tracker.task
             selectedProjectId = tracker.projectId
             billableDraft = tracker.billable
+        }
+        .onDisappear {
+            flashTask?.cancel()
+            flashTask = nil
+            autoCloseTask?.cancel()
+            autoCloseTask = nil
         }
         .onChange(of: tracker.task) { _, newValue in
             if !taskFocused { taskDraft = newValue }
@@ -4454,6 +5123,7 @@ private struct HeyApexTrackerPopover: View {
             billableDraft = newValue
         }
         .onHover { inside in
+            overlay.setOverlayHovered(inside)
             onHoverChange(inside)
         }
     }
@@ -4478,6 +5148,8 @@ private struct HeyApexTrackerPopover: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Tracker setting \(title)")
+        .accessibilityValue(active ? "Active" : "Inactive")
     }
 }
 
@@ -4601,6 +5273,17 @@ final class TrackerOverlayPanel: NSPanel {
     private var cmdDragStart: NSPoint?
     private var cmdDragging = false
 
+    override init(
+        contentRect: NSRect,
+        styleMask style: NSWindow.StyleMask,
+        backing backingStoreType: NSWindow.BackingStoreType,
+        defer flag: Bool
+    ) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+        setAccessibilityRole(.popover)
+        setAccessibilityLabel("HeyApex Detached Time Tracker")
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow {
             makeKey()
@@ -4651,6 +5334,49 @@ final class TrackerOverlayPanel: NSPanel {
     }
 }
 
+private final class TrackerHoverHostingView<Content: View>: NSHostingView<Content> {
+    var onHoverChanged: ((Bool) -> Void)?
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("HeyApex Time Tracker Controls")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onHoverChanged?(false)
+    }
+}
+
 @MainActor
 final class HeyApexTrackerOverlayController: ObservableObject {
     static let shared = HeyApexTrackerOverlayController()
@@ -4659,6 +5385,8 @@ final class HeyApexTrackerOverlayController: ObservableObject {
     static let customNXKey = "heyApexTrackerCustomNX"
     static let customNYKey = "heyApexTrackerCustomNY"
     static let customSavedKey = "heyApexTrackerCustomSaved"
+    static let autoDodgeDefaultsKey = "heyApexTrackerAutoDodgeFullscreen"
+    static let recentTasksDefaultsKey = "heyApexTrackerRecentTasksV1"
 
     static let popoverEnvelope = NSSize(width: 352, height: 196)
     static let capsuleEnvelope = NSSize(width: 318, height: 37)
@@ -4674,13 +5402,38 @@ final class HeyApexTrackerOverlayController: ObservableObject {
         return .topRight
     }()
 
+    @Published var autoDodgeFullscreen: Bool = {
+        if UserDefaults.standard.object(forKey: HeyApexTrackerOverlayController.autoDodgeDefaultsKey) == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: HeyApexTrackerOverlayController.autoDodgeDefaultsKey)
+    }() {
+        didSet {
+            UserDefaults.standard.set(autoDodgeFullscreen, forKey: Self.autoDodgeDefaultsKey)
+            syncWindow()
+        }
+    }
+
     @Published private(set) var popoverOpen: Bool = false
     @Published private(set) var capsuleMinimizedForRun: Bool = false
+    @Published private(set) var isDodgingFullscreen: Bool = false
+    @Published private(set) var overlayHovered: Bool = false
+    @Published private(set) var detectedIdleSeconds: Int = 0
+    @Published private(set) var trimmedMsForActiveRun: Int64 = 0
+    @Published private(set) var localRecentTasks: [String] = {
+        (UserDefaults.standard.stringArray(forKey: HeyApexTrackerOverlayController.recentTasksDefaultsKey) ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }()
 
     private var panel: TrackerOverlayPanel?
     private var countsCancellable: AnyCancellable?
     private var dismissMonitors: [Any] = []
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
+    private var appActivationObserver: NSObjectProtocol?
+    private var idleMonitorTimer: Timer?
+    private var activeDisplayUUID: String = ""
     private var openedAtMs: Int64 = 0
     private var lastStartedAtMs: Int64 = 0
     private var isDragging = false
@@ -4689,6 +5442,53 @@ final class HeyApexTrackerOverlayController: ObservableObject {
 
     private init() {}
 
+    deinit {
+        idleMonitorTimer?.invalidate()
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+        }
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+        }
+    }
+
+    static func displayUUID(for screen: NSScreen) -> String {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        if let number = screen.deviceDescription[key] as? NSNumber,
+           let cfUUID = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue(),
+           let str = CFUUIDCreateString(nil, cfUUID) as String?,
+           !str.isEmpty {
+            return str
+        }
+        let f = screen.frame
+        return "frame:\(Int(f.origin.x))_\(Int(f.origin.y))_\(Int(f.width))_\(Int(f.height))"
+    }
+
+    static func currentHIDIdleSeconds() -> TimeInterval {
+        var best = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
+        if let anyType = CGEventType(rawValue: ~0) {
+            let anySec = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyType)
+            if anySec.isFinite && anySec >= 0 {
+                best = min(best, anySec)
+            }
+        }
+        let hidEvents: [CGEventType] = [
+            .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .leftMouseDragged, .rightMouseDragged, .scrollWheel,
+            .keyDown, .flagsChanged
+        ]
+        for ev in hidEvents {
+            let sec = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: ev)
+            if sec.isFinite && sec >= 0 {
+                best = min(best, sec)
+            }
+        }
+        return best.isFinite ? max(0, best) : 0
+    }
+
     func bind() {
         guard countsCancellable == nil else { return }
         countsCancellable = HeyApexHudSync.shared.$counts
@@ -4696,17 +5496,193 @@ final class HeyApexTrackerOverlayController: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     let trk = next.tracker
+                    if !trk.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.recordRecentTask(trk.task)
+                    }
                     if trk.running, trk.startedAtMs != self.lastStartedAtMs {
                         self.lastStartedAtMs = trk.startedAtMs
                         self.capsuleMinimizedForRun = false
+                        self.detectedIdleSeconds = 0
+                        self.trimmedMsForActiveRun = 0
                     } else if !trk.running && !trk.paused {
                         self.lastStartedAtMs = 0
                         self.capsuleMinimizedForRun = false
+                        self.detectedIdleSeconds = 0
+                        self.trimmedMsForActiveRun = 0
+                    } else if !trk.running {
+                        self.detectedIdleSeconds = 0
                     }
+                    self.updateIdleMonitor(running: trk.running)
                     self.syncWindow()
                 }
             }
+        updateIdleMonitor(running: HeyApexHudSync.shared.counts.tracker.running)
         syncWindow()
+    }
+
+    private func updateIdleMonitor(running: Bool) {
+        if running {
+            guard idleMonitorTimer == nil else { return }
+            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sampleHIDIdleState()
+                }
+            }
+            timer.tolerance = 0.4
+            RunLoop.main.add(timer, forMode: .common)
+            idleMonitorTimer = timer
+        } else {
+            idleMonitorTimer?.invalidate()
+            idleMonitorTimer = nil
+        }
+    }
+
+    private func sampleHIDIdleState() {
+        let trk = HeyApexHudSync.shared.counts.tracker
+        guard trk.running else {
+            if detectedIdleSeconds != 0 {
+                detectedIdleSeconds = 0
+            }
+            return
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let startMs = effectiveStartedAtMs(for: trk)
+        let hidSec = Self.currentHIDIdleSeconds()
+        let nextIdle = HeyApexTrackerIdleMath.evaluateIdleSeconds(
+            hidIdleSeconds: hidSec,
+            startedAtMs: startMs,
+            nowMs: nowMs,
+            previouslyLatchedIdleSeconds: detectedIdleSeconds
+        )
+        if nextIdle != detectedIdleSeconds {
+            detectedIdleSeconds = nextIdle
+            syncWindow()
+        }
+    }
+
+    func effectiveStartedAtMs(for tracker: HeyApexBridgedTrackerState) -> Int64 {
+        guard tracker.startedAtMs > 0 else { return 0 }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return min(nowMs, tracker.startedAtMs + max(0, trimmedMsForActiveRun))
+    }
+
+    func effectiveTodayMs(for tracker: HeyApexBridgedTrackerState) -> Int64 {
+        max(0, tracker.todayMs - max(0, trimmedMsForActiveRun))
+    }
+
+    func keepIdleTime() {
+        let kept = detectedIdleSeconds
+        detectedIdleSeconds = 0
+        if kept > 0 {
+            _ = HeyApexHudSync.sendRailAction(
+                "tracker:idle:keep",
+                payload: ["idleSeconds": kept],
+                requireDesktopRunning: false
+            )
+        }
+        syncWindow()
+    }
+
+    @discardableResult
+    func trimIdleTime(for tracker: HeyApexBridgedTrackerState) -> Int64 {
+        let idleSec = detectedIdleSeconds
+        detectedIdleSeconds = 0
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let currentStart = effectiveStartedAtMs(for: tracker)
+        let trimResult = HeyApexTrackerIdleMath.computeTrim(
+            startedAtMs: currentStart,
+            nowMs: nowMs,
+            idleSeconds: idleSec
+        )
+        if trimResult.trimmedMs > 0 {
+            trimmedMsForActiveRun += trimResult.trimmedMs
+            _ = HeyApexHudSync.sendRailAction(
+                "tracker:idle:trim",
+                payload: [
+                    "idleSeconds": idleSec,
+                    "trimMs": trimResult.trimmedMs,
+                    "adjustedStartedAtMs": trimResult.adjustedStartedAtMs
+                ],
+                requireDesktopRunning: false
+            )
+        }
+        syncWindow()
+        return trimResult.trimmedMs
+    }
+
+    func recordRecentTask(_ rawTask: String) {
+        let trimmed = rawTask.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.caseInsensitiveCompare("Untitled work") != .orderedSame,
+              trimmed.caseInsensitiveCompare("Tracked work session") != .orderedSame else {
+            return
+        }
+        var updated = localRecentTasks.filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
+        updated.insert(String(trimmed.prefix(96)), at: 0)
+        if updated.count > 8 {
+            updated = Array(updated.prefix(8))
+        }
+        if updated != localRecentTasks {
+            localRecentTasks = updated
+            UserDefaults.standard.set(updated, forKey: Self.recentTasksDefaultsKey)
+        }
+    }
+
+    func quickSwitchTasks(for tracker: HeyApexBridgedTrackerState) -> [String] {
+        HeyApexRecentTasksHelper.quickSwitchTasks(
+            bridged: tracker.recentTasks,
+            local: localRecentTasks,
+            activeTask: tracker.task,
+            isRunningOrPaused: tracker.running || tracker.paused,
+            limit: 3
+        )
+    }
+
+    @discardableResult
+    func quickSwitchToTask(
+        _ taskName: String,
+        tracker: HeyApexBridgedTrackerState,
+        projectId: String? = nil,
+        billable: Bool? = nil
+    ) -> String {
+        let clean = taskName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return "" }
+        recordRecentTask(clean)
+        if tracker.running {
+            _ = HeyApexHudSync.shared.dispatchTrackerAction("tracker:task", payload: ["description": clean])
+            return "Switched to: \(clean)"
+        } else if tracker.paused {
+            _ = HeyApexHudSync.shared.dispatchTrackerAction("tracker:task", payload: ["description": clean])
+            _ = HeyApexHudSync.shared.dispatchTrackerAction("tracker:resume")
+            return "Resumed: \(clean)"
+        } else {
+            var payload: [String: Any] = [
+                "description": clean,
+                "billable": billable ?? tracker.billable
+            ]
+            let pid = projectId ?? tracker.projectId
+            if !pid.isEmpty {
+                payload["projectId"] = pid
+            }
+            _ = HeyApexHudSync.shared.dispatchTrackerAction("tracker:start", payload: payload)
+            return "Started: \(clean)"
+        }
+    }
+
+    func toggleAutoDodgeFullscreen() {
+        autoDodgeFullscreen.toggle()
+    }
+
+    func setOverlayHovered(_ inside: Bool) {
+        guard overlayHovered != inside else { return }
+        overlayHovered = inside
+        if let panel, panel.isVisible {
+            let targetAlpha: CGFloat = (isDodgingFullscreen && !popoverOpen && !inside) ? 0.55 : 1.0
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = inside ? 0.10 : 0.22
+                panel.animator().alphaValue = targetAlpha
+            }
+        }
     }
 
     var shouldShowMiniCapsule: Bool {
@@ -4721,14 +5697,82 @@ final class HeyApexTrackerOverlayController: ObservableObject {
         case .bottomRight, .bottomLeft, .abovePill, .railOnly:
             return false
         case .custom:
-            let ny = UserDefaults.standard.double(forKey: Self.customNYKey)
-            return ny >= 0.5
+            let placement = currentDisplayPlacement()
+            return (placement.normalizedY ?? UserDefaults.standard.double(forKey: Self.customNYKey)) >= 0.5
+        }
+    }
+
+    private func resolveActiveScreen(preferMouseWhenHidden: Bool = false) -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        let mouse = NSEvent.mouseLocation
+
+        if preferMouseWhenHidden,
+           let mouseScreen = screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
+            return mouseScreen
+        }
+        if !activeDisplayUUID.isEmpty,
+           let matched = screens.first(where: { Self.displayUUID(for: $0) == activeDisplayUUID }) {
+            return matched
+        }
+        let savedUUID = UserDefaults.standard.string(forKey: HeyApexTrackerDisplayStore.preferredDisplayUUIDKey) ?? ""
+        if !savedUUID.isEmpty,
+           let matched = screens.first(where: { Self.displayUUID(for: $0) == savedUUID }) {
+            return matched
+        }
+        if let panelScreen = panel?.screen, screens.contains(panelScreen) {
+            return panelScreen
+        }
+        return screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? NSScreen.main
+            ?? screens.first
+    }
+
+    private func currentDisplayPlacement(for screen: NSScreen? = nil) -> HeyApexTrackerDisplayPlacement {
+        let targetScreen = screen ?? resolveActiveScreen()
+        let uuid = targetScreen.map { Self.displayUUID(for: $0) } ?? activeDisplayUUID
+        let ud = UserDefaults.standard
+        let fallbackNX = ud.bool(forKey: Self.customSavedKey) ? ud.double(forKey: Self.customNXKey) : nil
+        let fallbackNY = ud.bool(forKey: Self.customSavedKey) ? ud.double(forKey: Self.customNYKey) : nil
+        return HeyApexTrackerDisplayStore.placement(
+            for: uuid,
+            in: ud,
+            fallbackAnchor: anchor,
+            fallbackNX: fallbackNX,
+            fallbackNY: fallbackNY
+        )
+    }
+
+    private func persistPlacementForCurrentDisplay(
+        _ nextAnchor: TrackerOverlayAnchor,
+        nx: Double? = nil,
+        ny: Double? = nil,
+        screen: NSScreen? = nil
+    ) {
+        let ud = UserDefaults.standard
+        ud.set(nextAnchor.rawValue, forKey: Self.anchorDefaultsKey)
+        if let nx, let ny {
+            ud.set(min(max(0, nx), 1), forKey: Self.customNXKey)
+            ud.set(min(max(0, ny), 1), forKey: Self.customNYKey)
+            ud.set(true, forKey: Self.customSavedKey)
+        }
+        let targetScreen = screen ?? resolveActiveScreen()
+        if let targetScreen {
+            let uuid = Self.displayUUID(for: targetScreen)
+            activeDisplayUUID = uuid
+            let existing = HeyApexTrackerDisplayStore.placement(for: uuid, in: ud, fallbackAnchor: nextAnchor)
+            let placement = HeyApexTrackerDisplayPlacement(
+                anchor: nextAnchor,
+                normalizedX: nx ?? existing.normalizedX,
+                normalizedY: ny ?? existing.normalizedY
+            )
+            HeyApexTrackerDisplayStore.savePlacement(placement, for: uuid, in: ud)
         }
     }
 
     func setAnchor(_ next: TrackerOverlayAnchor) {
         anchor = next
-        UserDefaults.standard.set(next.rawValue, forKey: Self.anchorDefaultsKey)
+        persistPlacementForCurrentDisplay(next)
         if next != .railOnly {
             capsuleMinimizedForRun = false
         }
@@ -4785,7 +5829,12 @@ final class HeyApexTrackerOverlayController: ObservableObject {
     private func ensurePanel() -> TrackerOverlayPanel {
         if let panel { return panel }
         let sz = popoverOpen ? Self.popoverEnvelope : Self.capsuleEnvelope
-        let view = FirstMouseHostingView(rootView: HeyApexTrackerOverlayRootView(overlay: self))
+        let view = TrackerHoverHostingView(rootView: HeyApexTrackerOverlayRootView(overlay: self))
+        view.onHoverChanged = { [weak self] inside in
+            MainActor.assumeIsolated {
+                self?.setOverlayHovered(inside)
+            }
+        }
         view.frame = NSRect(origin: .zero, size: sz)
         let p = TrackerOverlayPanel(
             contentRect: NSRect(origin: .zero, size: sz),
@@ -4831,56 +5880,47 @@ final class HeyApexTrackerOverlayController: ObservableObject {
         syncWindow()
     }
 
-    private func targetOrigin(for sz: NSSize, in area: NSRect) -> NSPoint {
-        let effectiveAnchor = (anchor == .railOnly && popoverOpen) ? .abovePill : anchor
-        switch effectiveAnchor {
-        case .topRight:
-            return NSPoint(x: area.maxX - sz.width - 10, y: area.maxY - sz.height - 6)
-        case .topEye:
-            return NSPoint(x: area.midX - sz.width / 2, y: area.maxY - sz.height - 4)
-        case .topLeft:
-            return NSPoint(x: area.minX + 10, y: area.maxY - sz.height - 6)
-        case .bottomRight:
-            return NSPoint(x: area.maxX - sz.width - 10, y: area.minY + 8)
-        case .bottomLeft:
-            return NSPoint(x: area.minX + 10, y: area.minY + 8)
-        case .abovePill, .railOnly:
-            return NSPoint(x: area.midX - sz.width / 2, y: area.minY + 42)
-        case .custom:
-            if UserDefaults.standard.bool(forKey: Self.customSavedKey) {
-                let nx = CGFloat(UserDefaults.standard.double(forKey: Self.customNXKey))
-                let ny = CGFloat(UserDefaults.standard.double(forKey: Self.customNYKey))
-                let x = min(max(area.minX + 6, area.minX + nx * max(1, area.width - sz.width)), area.maxX - sz.width - 6)
-                let y = min(max(area.minY + 6, area.minY + ny * max(1, area.height - sz.height)), area.maxY - sz.height - 6)
-                return NSPoint(x: x, y: y)
-            }
-            return NSPoint(x: area.maxX - sz.width - 10, y: area.maxY - sz.height - 6)
+    private static func hasFullscreenNonFinderWindow(on screen: NSScreen, frontmostPID: pid_t?) -> Bool {
+        guard let frontmostPID,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
         }
+        let sf = screen.frame
+        for info in list {
+            guard let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t,
+                  ownerPID == frontmostPID,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer == 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let w = bounds["Width"],
+                  let h = bounds["Height"] else {
+                continue
+            }
+            if w >= sf.width - 4 && h >= sf.height - 4 {
+                return true
+            }
+        }
+        return false
     }
 
-    private func syncWindow() {
-        let visible = popoverOpen || shouldShowMiniCapsule
-        if !visible {
-            panel?.orderOut(nil)
-            removeDismissMonitors()
-            return
+    private func evaluateFullscreenOnScreen(_ screen: NSScreen) -> Bool {
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let bundleID = frontApp?.bundleIdentifier
+        if bundleID == Bundle.main.bundleIdentifier {
+            return isDodgingFullscreen
         }
-        let p = ensurePanel()
-        let sz = activeEnvelopeSize()
-        if !isDragging {
-            let mouse = NSEvent.mouseLocation
-            let screen = p.screen
-                ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
-                ?? NSScreen.main
-            if let area = screen?.visibleFrame {
-                let orig = targetOrigin(for: sz, in: area)
-                p.setFrame(NSRect(origin: orig, size: sz), display: true)
-                p.contentView?.frame = NSRect(origin: .zero, size: sz)
-            }
-        }
-        if !p.isVisible {
-            p.orderFrontRegardless()
-        }
+        let menuBarVis = screen == NSScreen.screens.first ? NSMenu.menuBarVisible() : true
+        let hasFSWindow = Self.hasFullscreenNonFinderWindow(on: screen, frontmostPID: frontApp?.processIdentifier)
+        return HeyApexTrackerGeometry.isFullscreenPresentation(
+            screenFrame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            frontmostBundleID: bundleID,
+            menuBarVisible: menuBarVis,
+            hasFullscreenWindowOnScreen: hasFSWindow
+        )
+    }
+
+    private func startEnvironmentObserversIfNeeded() {
         if screenObserver == nil {
             screenObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification,
@@ -4888,9 +5928,120 @@ final class HeyApexTrackerOverlayController: ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.handleDisplayConfigurationChanged()
+                }
+            }
+        }
+        if spaceObserver == nil {
+            spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
                     self?.syncWindow()
                 }
             }
+        }
+        if appActivationObserver == nil {
+            appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.syncWindow()
+                }
+            }
+        }
+    }
+
+    private func stopEnvironmentObservers() {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+            self.screenObserver = nil
+        }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+            self.spaceObserver = nil
+        }
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+            self.appActivationObserver = nil
+        }
+    }
+
+    private func handleDisplayConfigurationChanged() {
+        guard let screen = resolveActiveScreen() else { return }
+        let uuid = Self.displayUUID(for: screen)
+        activeDisplayUUID = uuid
+        let placement = currentDisplayPlacement(for: screen)
+        if anchor != placement.anchor {
+            anchor = placement.anchor
+        }
+        syncWindow()
+    }
+
+    private func targetOrigin(for sz: NSSize, on screen: NSScreen) -> NSPoint {
+        let placement = currentDisplayPlacement(for: screen)
+        let activeAnchor = placement.anchor
+        if anchor != activeAnchor {
+            anchor = activeAnchor
+        }
+        return HeyApexTrackerGeometry.anchorOrigin(
+            for: activeAnchor,
+            panelSize: sz,
+            visibleFrame: screen.visibleFrame,
+            customNX: placement.normalizedX,
+            customNY: placement.normalizedY,
+            popoverOpen: popoverOpen
+        )
+    }
+
+    private func syncWindow() {
+        let visible = popoverOpen || shouldShowMiniCapsule
+        if !visible {
+            if isDodgingFullscreen { isDodgingFullscreen = false }
+            if overlayHovered { overlayHovered = false }
+            panel?.alphaValue = 1.0
+            panel?.orderOut(nil)
+            removeDismissMonitors()
+            stopEnvironmentObservers()
+            return
+        }
+        startEnvironmentObserversIfNeeded()
+        let p = ensurePanel()
+        let wasHidden = !p.isVisible
+        let sz = activeEnvelopeSize()
+        if !isDragging, let screen = resolveActiveScreen(preferMouseWhenHidden: wasHidden && activeDisplayUUID.isEmpty) {
+            let uuid = Self.displayUUID(for: screen)
+            if activeDisplayUUID != uuid {
+                activeDisplayUUID = uuid
+                let remembered = currentDisplayPlacement(for: screen)
+                if anchor != remembered.anchor {
+                    anchor = remembered.anchor
+                }
+            }
+            let normalOrigin = targetOrigin(for: sz, on: screen)
+            let fullscreenActive = evaluateFullscreenOnScreen(screen)
+            let dodge = HeyApexTrackerGeometry.resolveAutoDodge(
+                normalOrigin: normalOrigin,
+                panelSize: sz,
+                visibleFrame: screen.visibleFrame,
+                autoDodgeEnabled: autoDodgeFullscreen,
+                isFullscreenPresentation: fullscreenActive,
+                isHovered: overlayHovered,
+                popoverOpen: popoverOpen
+            )
+            if isDodgingFullscreen != dodge.isDodging {
+                isDodgingFullscreen = dodge.isDodging
+            }
+            p.setFrame(NSRect(origin: dodge.origin, size: sz), display: true)
+            p.contentView?.frame = NSRect(origin: .zero, size: sz)
+            p.alphaValue = dodge.alpha
+        }
+        if !p.isVisible {
+            p.orderFrontRegardless()
         }
         if popoverOpen {
             installDismissMonitors()
@@ -4936,6 +6087,10 @@ final class HeyApexTrackerOverlayController: ObservableObject {
     func beginInteractiveDrag(at mouse: NSPoint) {
         guard let panel else { return }
         isDragging = true
+        if isDodgingFullscreen {
+            isDodgingFullscreen = false
+            panel.alphaValue = 1.0
+        }
         dragStartMouse = mouse
         dragStartOrigin = panel.frame.origin
     }
@@ -4947,8 +6102,7 @@ final class HeyApexTrackerOverlayController: ObservableObject {
         let dy = mouse.y - dragStartMouse.y
         var next = NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy)
         if let area = screen?.visibleFrame {
-            next.x = min(max(area.minX + 4, next.x), area.maxX - panel.frame.width - 4)
-            next.y = min(max(area.minY + 4, next.y), area.maxY - panel.frame.height - 4)
+            next = HeyApexTrackerGeometry.clampOrigin(next, panelSize: panel.frame.size, visibleFrame: area)
         }
         panel.setFrameOrigin(next)
     }
@@ -4960,48 +6114,30 @@ final class HeyApexTrackerOverlayController: ObservableObject {
         }
         updateInteractiveDrag(to: mouse)
         isDragging = false
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? panel.screen ?? NSScreen.main
-        guard let area = screen?.visibleFrame else { return }
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? panel.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        guard let screen else { return }
+        activeDisplayUUID = Self.displayUUID(for: screen)
 
-        let midX = panel.frame.midX
-        let topDist = abs(area.maxY - panel.frame.maxY)
-        let botDist = abs(panel.frame.minY - area.minY)
-        let leftDist = abs(panel.frame.minX - area.minX)
-        let rightDist = abs(area.maxX - panel.frame.maxX)
-        let centerDist = abs(midX - area.midX)
-
-        if topDist <= 42 && rightDist <= 90 {
-            setAnchor(.topRight)
-            return
+        let resolution = HeyApexTrackerGeometry.resolveDragRelease(
+            panelFrame: panel.frame,
+            visibleFrame: screen.visibleFrame,
+            snapThreshold: HeyApexTrackerGeometry.magneticSnapThreshold
+        )
+        switch resolution {
+        case .snapped(let snappedAnchor, let snappedOrigin, _):
+            panel.setFrameOrigin(snappedOrigin)
+            anchor = snappedAnchor
+            persistPlacementForCurrentDisplay(snappedAnchor, screen: screen)
+            syncWindow()
+        case .floating(let clampedOrigin, let nx, let ny):
+            panel.setFrameOrigin(clampedOrigin)
+            anchor = .custom
+            persistPlacementForCurrentDisplay(.custom, nx: nx, ny: ny, screen: screen)
+            syncWindow()
         }
-        if topDist <= 42 && leftDist <= 90 {
-            setAnchor(.topLeft)
-            return
-        }
-        if topDist <= 42 && centerDist <= 110 {
-            setAnchor(.topEye)
-            return
-        }
-        if botDist <= 56 && rightDist <= 90 {
-            setAnchor(.bottomRight)
-            return
-        }
-        if botDist <= 56 && leftDist <= 90 {
-            setAnchor(.bottomLeft)
-            return
-        }
-        if botDist <= 74 && centerDist <= 110 {
-            setAnchor(.abovePill)
-            return
-        }
-
-        let sz = panel.frame.size
-        let nx = Double((panel.frame.origin.x - area.minX) / max(1, area.width - sz.width))
-        let ny = Double((panel.frame.origin.y - area.minY) / max(1, area.height - sz.height))
-        UserDefaults.standard.set(min(max(0, nx), 1), forKey: Self.customNXKey)
-        UserDefaults.standard.set(min(max(0, ny), 1), forKey: Self.customNYKey)
-        UserDefaults.standard.set(true, forKey: Self.customSavedKey)
-        setAnchor(.custom)
     }
 }
 
@@ -5010,6 +6146,19 @@ final class HeyApexTrackerOverlayController: ObservableObject {
 final class FlowPillPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override init(
+        contentRect: NSRect,
+        styleMask style: NSWindow.StyleMask,
+        backing backingStoreType: NSWindow.BackingStoreType,
+        defer flag: Bool
+    ) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+        isMovable = false
+        isMovableByWindowBackground = false
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("HeyApex Bottom Voice and Action Pill")
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, !isKeyWindow {
@@ -5044,6 +6193,7 @@ final class FlowPillController {
     private var panel: NSPanel?
     private var mouseMonitors: [Any] = []
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
     private var polarityCancellable: AnyCancellable?
     private var countsCancellable: AnyCancellable?
     private var restTask: Task<Void, Never>?
@@ -5052,7 +6202,7 @@ final class FlowPillController {
     private var yieldWatchTask: Task<Void, Never>?
     private var dictationOn = false
 
-    private var size: NSSize { Self.size(for: model.edge) }
+    private var size: NSSize { Self.size(for: FlowPillBottomLock.lockedAnchor) }
 
     init(bands: FlowAudioBands) {
         self.bands = bands
@@ -5072,6 +6222,21 @@ final class FlowPillController {
                     self?.updateMouse()
                 }
             }
+    }
+
+    deinit {
+        restTask?.cancel()
+        announceTask?.cancel()
+        unhoverTask?.cancel()
+        yieldWatchTask?.cancel()
+        noteHoursTask?.cancel()
+        mouseMonitors.forEach { NSEvent.removeMonitor($0) }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+        }
     }
 
     var shouldOwnSlot: Bool {
@@ -5117,8 +6282,14 @@ final class FlowPillController {
     private var noteHoursTask: Task<Void, Never>?
 
     func setEdge(_ edge: FlowPillEdge) {
-        guard edge != model.edge || panel == nil else { return }
-        model.edge = edge
+        let locked = FlowPillBottomLock.enforce(edge)
+        guard locked != model.edge || panel == nil else {
+            if let panel {
+                place(panel, onMouseScreen: false)
+            }
+            return
+        }
+        model.edge = locked
         model.tooltip = nil
         guard let panel else {
             syncActiveMarker()
@@ -5161,6 +6332,16 @@ final class FlowPillController {
                     }
                 }
             }
+            if spaceObserver == nil {
+                spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let panel = self.panel, panel.isVisible else { return }
+                        self.place(panel, onMouseScreen: false)
+                    }
+                }
+            }
         } else {
             panel?.orderOut(nil)
             stopWatchingMouse()
@@ -5170,6 +6351,8 @@ final class FlowPillController {
             model.tooltip = nil
             if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
             screenObserver = nil
+            if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+            spaceObserver = nil
             if shouldOwnSlot && yieldWatchTask == nil {
                 yieldWatchTask = Task { @MainActor [weak self] in
                     while !Task.isCancelled {
@@ -5347,26 +6530,24 @@ final class FlowPillController {
         p.level = .statusBar
         p.ignoresMouseEvents = true
         p.hidesOnDeactivate = false
+        p.isMovable = false
+        p.isMovableByWindowBackground = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         p.contentView = view
         panel = p
     }
 
     private func place(_ panel: NSPanel, onMouseScreen: Bool) {
+        let screens = NSScreen.screens
         let mouse = NSEvent.mouseLocation
+        let existingScreen = panel.screen.flatMap { screens.contains($0) ? $0 : nil }
         let screen = onMouseScreen
-            ? (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)
-            : (panel.screen ?? NSScreen.main)
+            ? (screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? screens.first)
+            : (existingScreen ?? NSScreen.main ?? screens.first)
         guard let area = screen?.visibleFrame else { return }
-        let size = self.size
-        switch model.edge {
-        case .bottom:
-            panel.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.minY + 2))
-        case .left:
-            panel.setFrameOrigin(NSPoint(x: area.minX + 4, y: area.midY - size.height / 2))
-        case .right:
-            panel.setFrameOrigin(NSPoint(x: area.maxX - size.width - 4, y: area.midY - size.height / 2))
-        }
+        let origin = FlowPillBottomLock.clampedBottomOrigin(pillSize: self.size, visibleFrame: area)
+        panel.setFrameOrigin(origin)
     }
 }
+#endif
 #endif
