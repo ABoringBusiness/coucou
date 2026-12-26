@@ -2,7 +2,42 @@
 import AppKit
 import SwiftUI
 
-/// Coucou Flow → Notetaker: the calls on the left, the one chosen on the right.
+private enum HubNotesPalette {
+    static var emerald: Color {
+        HubTheme.isDarkCanvas
+            ? Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
+            : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)
+    }
+
+    static var cardShadow: Color {
+        Color.black.opacity(HubTheme.isDarkCanvas ? 0.22 : 0.045)
+    }
+}
+
+private struct HubPulsingEmeraldDot: View {
+    var size: CGFloat = 8
+    @State private var pulsing = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(HubNotesPalette.emerald.opacity(pulsing ? 0.12 : 0.34))
+                .frame(width: size * 2.0, height: size * 2.0)
+                .scaleEffect(pulsing ? 1.18 : 0.78)
+            Circle()
+                .fill(HubNotesPalette.emerald)
+                .frame(width: size, height: size)
+                .shadow(color: HubNotesPalette.emerald.opacity(0.55), radius: 3)
+        }
+        .frame(width: size * 1.8, height: size * 1.8)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
 struct HubNotesPage: View {
     @ObservedObject private var taker = NoteTaker.shared
     @ObservedObject private var parakeet = Parakeet.shared
@@ -16,80 +51,151 @@ struct HubNotesPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-        HubHero(page: .notes, title: String(localized: "hub.page.notes"),
-                subtitle: String(localized: "hub.notes-promo"), compact: true)
+            HubHero(
+                page: .notes,
+                title: String(localized: "hub.page.notes"),
+                subtitle: String(localized: "hub.notes-promo"),
+                compact: true
+            ) {
+                heroStatusPill
+            }
             .padding(.horizontal, 28)
             .padding(.top, 24)
-        HStack(spacing: 0) {
-            HubNotesList(selected: $selected)
-                .frame(width: 280)
-                .overlay(alignment: .trailing) { Rectangle().fill(Pace.line2).frame(width: 1) }
-            Group {
-                if !parakeet.isReady && taker.notes.isEmpty && taker.recording == nil {
-                    HubNotesSetup()
-                } else if let note = shown {
-                    if note.id == taker.recording?.id {
-                        HubLiveNote(note: note)
-                    } else {
-                        HubNoteDetail(note: note)
+
+            HStack(spacing: 0) {
+                HubNotesList(selected: $selected)
+                    .frame(width: 292)
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(HubTheme.line).frame(width: 1)
                     }
-                } else {
-                    HubNotesEmpty()
-                }
+
+                detailStage
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    @ViewBuilder private var heroStatusPill: some View {
+        if taker.isRecording {
+            HStack(spacing: 6) {
+                HubPulsingEmeraldDot(size: 6.5)
+                Text("notes.recording")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(HubNotesPalette.emerald)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(Capsule().fill(HubNotesPalette.emerald.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(HubNotesPalette.emerald.opacity(0.32), lineWidth: 1))
+        } else {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(parakeet.isReady ? HubNotesPalette.emerald : HubTheme.hold)
+                    .frame(width: 6, height: 6)
+                Text(verbatim: parakeet.isReady
+                     ? (taker.notes.isEmpty ? "Local Parakeet · Ready" : "\(taker.notes.count) \(taker.notes.count == 1 ? "call" : "calls") · On-device")
+                     : "Setup needed")
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundColor(HubTheme.secondary)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 26)
+            .background(Capsule().fill(HubTheme.card))
+            .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder private var detailStage: some View {
+        if !parakeet.isReady && taker.notes.isEmpty && taker.recording == nil {
+            HubNotesSetup()
+        } else if let note = shown {
+            if note.id == taker.recording?.id {
+                HubLiveNote(note: note)
+            } else {
+                HubNoteDetail(note: note)
+            }
+        } else {
+            HubNotesEmpty()
         }
     }
 }
 
-// MARK: - List
-
 private struct HubNotesList: View {
     @Binding var selected: UUID?
     @ObservedObject private var taker = NoteTaker.shared
-    @ObservedObject private var parakeet = Parakeet.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HubRecordButton {
                 selected = nil
             }
             .padding(.top, 16)
+
             if let error = taker.startError {
-                Text(error)
-                    .font(.system(size: 12))
-                    .foregroundColor(Pace.fail)
-                    .fixedSize(horizontal: false, vertical: true)
+                errorBanner(error)
             }
+
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(groups) { group in
-                        HubLabel(group.title)
-                            .padding(.horizontal, 6)
+                        Text(group.title.uppercased())
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.85)
+                            .foregroundColor(HubTheme.muted)
+                            .padding(.horizontal, 8)
                             .padding(.top, 12)
                             .padding(.bottom, 2)
+
                         ForEach(group.notes) { note in
-                            HubNoteRow(note: note, selected: isSelected(note)) { selected = note.id }
+                            HubNoteRow(note: note, selected: isSelected(note)) {
+                                selected = note.id
+                            }
                         }
                     }
                 }
+                .padding(.vertical, 2)
             }
             .scrollIndicators(.never)
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lock")
-                    .font(.system(size: 11))
-                    .padding(.top, 1)
-                Text("notes.legal")
-                    .font(.system(size: 11))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundColor(HubTheme.secondary)
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(HubTheme.card))
+
+            privacyNoticeCard
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11.5))
+                .foregroundColor(Pace.fail)
+                .padding(.top, 1)
+            Text(message)
+                .font(.system(size: 12))
+                .foregroundColor(Pace.fail)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Pace.fail.opacity(0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Pace.fail.opacity(0.28), lineWidth: 1))
+    }
+
+    private var privacyNoticeCard: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "lock.shield")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(HubNotesPalette.emerald)
+                .padding(.top, 1)
+            Text("notes.legal")
+                .font(.system(size: 11))
+                .lineSpacing(2)
+                .foregroundColor(HubTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(HubTheme.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pace.line, lineWidth: 1))
     }
 
     private func isSelected(_ note: Note) -> Bool {
@@ -117,11 +223,15 @@ private struct HubNoteGroup: Identifiable {
     var id: String { title }
 }
 
-/// "Record a call" / "Stop".
 struct HubRecordButton: View {
     var onStart: () -> Void = {}
     @ObservedObject private var taker = NoteTaker.shared
     @ObservedObject private var parakeet = Parakeet.shared
+    @State private var hover = false
+
+    private var isDisabled: Bool {
+        !parakeet.isReady && !taker.isRecording
+    }
 
     var body: some View {
         Button {
@@ -134,17 +244,38 @@ struct HubRecordButton: View {
         } label: {
             HStack(spacing: 8) {
                 if taker.isRecording {
-                    RoundedRectangle(cornerRadius: 2).fill(HubTheme.onAccent).frame(width: 10, height: 10)
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                        .fill(Pace.onLive)
+                        .frame(width: 9, height: 9)
                     Text("notes.stop")
+                        .font(.system(size: 13, weight: .bold))
                 } else {
-                    Circle().fill(HubTheme.onAccent).frame(width: 10, height: 10)
+                    Circle()
+                        .fill(Pace.live)
+                        .frame(width: 8.5, height: 8.5)
+                        .shadow(color: Pace.live.opacity(0.45), radius: 3)
                     Text("hub.record-call")
+                        .font(.system(size: 13, weight: .bold))
                 }
             }
+            .foregroundColor(taker.isRecording ? Pace.onLive : HubTheme.onAccent)
             .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(
+                Capsule()
+                    .fill(taker.isRecording ? Pace.live : HubTheme.accent)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(taker.isRecording ? 0.22 : 0.12), lineWidth: 0.75)
+            )
+            .shadow(color: (taker.isRecording ? Pace.live : Color.black).opacity(hover ? 0.22 : 0.12), radius: 8, y: 2)
+            .opacity(isDisabled ? 0.45 : (hover ? 0.94 : 1))
+            .contentShape(Capsule())
         }
-        .buttonStyle(HubButtonStyle(primary: true))
-        .disabled(!parakeet.isReady && !taker.isRecording)
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { hover = $0 }
     }
 }
 
@@ -154,42 +285,99 @@ private struct HubNoteRow: View {
     let action: () -> Void
     @State private var hover = false
 
+    private var rowFill: Color {
+        if selected { return HubTheme.card }
+        if hover { return HubTheme.card.opacity(HubTheme.isDarkCanvas ? 0.65 : 0.72) }
+        return Color.clear
+    }
+
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(note.title)
-                    .font(.system(size: 14, weight: selected ? .semibold : .regular))
-                    .foregroundColor(selected ? HubTheme.text : HubTheme.body)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    Text(subtitle)
-                        .font(.system(size: 12).monospacedDigit())
-                        .foregroundColor(note.status == .recording ? Pace.live : HubTheme.secondary)
-                    Spacer(minLength: 4)
-                    HStack(spacing: 3) {
-                        ForEach(note.speakers.prefix(5)) { speaker in
-                            Circle().fill(HubTheme.speaker(speaker.color)).frame(width: 8, height: 8)
-                        }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 7) {
+                titleRow
+                metadataRow
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10.5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous)
-                .fill(selected ? Pace.raised2 : (hover ? Pace.raised : Color.clear)))
-            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(rowFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(selected ? Pace.live.opacity(0.45) : (hover ? Pace.line : Color.clear), lineWidth: 1)
+            )
+            .shadow(color: selected ? HubNotesPalette.cardShadow : .clear, radius: 7, y: 2)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
     }
 
+    private var titleRow: some View {
+        HStack(alignment: .center, spacing: 7) {
+            if note.status == .recording {
+                HubPulsingEmeraldDot(size: 7)
+            }
+            Text(note.title)
+                .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+                .foregroundColor(selected ? HubTheme.text : HubTheme.body)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    private var metadataRow: some View {
+        HStack(spacing: 6) {
+            Text(subtitle)
+                .font(.system(size: 11.5, weight: note.status == .recording ? .semibold : .regular).monospacedDigit())
+                .foregroundColor(subtitleColor)
+                .lineLimit(1)
+
+            if let app = note.app, !app.isEmpty {
+                Text(app)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(HubTheme.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Pace.raised))
+                    .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
+            }
+
+            Spacer(minLength: 4)
+
+            if !note.speakers.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(note.speakers.prefix(5)) { speaker in
+                        Capsule()
+                            .fill(HubTheme.speaker(speaker.color))
+                            .frame(width: 9, height: 6)
+                    }
+                }
+            }
+        }
+    }
+
+    private var subtitleColor: Color {
+        switch note.status {
+        case .recording:  return HubNotesPalette.emerald
+        case .failed:     return Pace.fail
+        case .processing: return HubTheme.hold
+        case .ready:      return HubTheme.secondary
+        }
+    }
+
     private var subtitle: String {
         let time = note.start.formatted(date: .omitted, time: .shortened)
         switch note.status {
-        case .recording:  return String(localized: "notes.recording")
-        case .processing: return time + " · " + String(localized: "notes.processing-short")
-        case .failed:     return time + " · " + String(localized: "notes.failed-short")
+        case .recording:
+            return String(localized: "notes.recording")
+        case .processing:
+            return time + " · " + String(localized: "notes.processing-short")
+        case .failed:
+            return time + " · " + String(localized: "notes.failed-short")
         case .ready:
             let minutes = max(1, Int((note.duration / 60).rounded()))
             return time + " · " + String(format: String(localized: "hub.minutes %lld"), minutes)
@@ -197,40 +385,50 @@ private struct HubNoteRow: View {
     }
 }
 
-// MARK: - States
-
 private struct HubNotesSetup: View {
     @ObservedObject private var parakeet = Parakeet.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 18) {
             HubLiveMochi(color: "#3E8BFF", size: 54, outfit: .roundGlasses)
                 .frame(height: 50)
-            HubCard(padding: 20) {
+
+            HubNoteSectionCard {
                 Text("notes.setup-title")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(HubTheme.text)
                 Text("notes.setup")
-                    .font(.system(size: 13))
+                    .font(.system(size: 13.5))
+                    .lineSpacing(4)
                     .foregroundColor(HubTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
                 switch parakeet.state {
                 case .unsupported:
                     Text("hub.engine.unsupported")
-                        .font(.system(size: 13))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Pace.hold)
                 case .downloading(let fraction):
-                    ProgressView(value: fraction)
-                        .progressViewStyle(.linear)
-                        .frame(maxWidth: 320)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProgressView(value: fraction)
+                            .progressViewStyle(.linear)
+                            .frame(maxWidth: 340)
+                        Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundColor(HubTheme.secondary)
+                    }
                 default:
-                    Button(String(localized: "notes.setup-download")) { parakeet.download() }
-                        .buttonStyle(HubButtonStyle(primary: true))
+                    Button(String(localized: "notes.setup-download")) {
+                        parakeet.download()
+                    }
+                    .buttonStyle(HubButtonStyle(primary: true))
+                    .padding(.top, 2)
                 }
             }
-            .frame(maxWidth: 560)
+            .frame(maxWidth: 580)
         }
         .padding(.horizontal, 32)
-        .padding(.top, 20)
+        .padding(.top, 24)
     }
 }
 
@@ -241,112 +439,443 @@ private struct HubNotesEmpty: View {
     }
 }
 
-/// The call being recorded: the time, the two levels, the live transcript.
+private struct HubLiveBadge: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            HubPulsingEmeraldDot(size: 7)
+            Text(verbatim: "LIVE")
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(0.95)
+                .foregroundColor(HubNotesPalette.emerald)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 25)
+        .background(Capsule().fill(HubNotesPalette.emerald.opacity(0.14)))
+        .overlay(Capsule().strokeBorder(HubNotesPalette.emerald.opacity(0.36), lineWidth: 1))
+    }
+}
+
 private struct HubLiveNote: View {
     let note: Note
     @ObservedObject private var taker = NoteTaker.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            liveHeroCard
+            liveTranscriptHeader
+            liveTranscriptFeed
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 22)
+        .frame(maxWidth: 980, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var liveHeroCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center, spacing: 12) {
-                Circle().fill(Pace.live).frame(width: 10, height: 10)
+                HubLiveBadge()
+
                 TimelineView(.periodic(from: note.start, by: 1)) { context in
                     Text(NoteBuilder.clock(context.date.timeIntervalSince(note.start)))
-                        .font(.system(size: 26, weight: .bold).monospacedDigit())
+                        .font(.system(size: 28, weight: .bold).monospacedDigit())
+                        .tracking(-0.8)
+                        .foregroundColor(HubTheme.text)
                 }
-                Spacer()
-                Button(String(localized: "notes.stop")) { taker.stop() }
-                    .buttonStyle(HubButtonStyle(primary: true))
-            }
-            HStack(spacing: 18) {
-                HubLevel(label: String(localized: "notes.me"), level: taker.micLevel, color: HubTheme.speaker(0))
-                HubLevel(label: String(localized: "notes.others"), level: taker.systemLevel, color: HubTheme.speaker(1))
-            }
-            HubLabel(String(localized: "notes.live"))
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if note.lines.isEmpty {
-                            Text("notes.live-empty")
-                                .font(.system(size: 13))
-                                .foregroundColor(HubTheme.secondary)
-                        }
-                        ForEach(note.lines) { line in
-                            HubLineView(name: line.speaker == NoteBuilder.meID ? String(localized: "notes.me") : String(localized: "notes.others"),
-                                        color: HubTheme.speaker(line.speaker == NoteBuilder.meID ? 0 : 1),
-                                        line: line)
-                                .id(line.id)
-                        }
+
+                if let app = note.app, !app.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "app.connected.to.app.below.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(app)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
                     }
-                    .padding(.bottom, 20)
+                    .foregroundColor(HubTheme.secondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(Capsule().fill(Pace.raised))
+                    .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
                 }
-                .onChange(of: note.lines.count) {
-                    if let last = note.lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    taker.stop()
+                } label: {
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(Pace.onLive)
+                            .frame(width: 9, height: 9)
+                        Text("notes.stop")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .foregroundColor(Pace.onLive)
+                    .padding(.horizontal, 16)
+                    .frame(height: 34)
+                    .background(Capsule().fill(Pace.live))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+                    .shadow(color: Pace.live.opacity(0.26), radius: 8, y: 2)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Rectangle()
+                .fill(HubTheme.line)
+                .frame(height: 1)
+
+            HStack(spacing: 14) {
+                HubLevel(
+                    label: "You",
+                    symbol: "mic.fill",
+                    level: taker.micLevel,
+                    color: HubTheme.speaker(0)
+                )
+                HubLevel(
+                    label: "Call Audio",
+                    symbol: "speaker.wave.2.fill",
+                    level: taker.systemLevel,
+                    color: HubTheme.speaker(1)
+                )
+            }
+        }
+        .padding(18)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(HubTheme.card)
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(HubTheme.isDarkCanvas ? 0.06 : 0.55),
+                        Color.clear,
+                        HubNotesPalette.emerald.opacity(HubTheme.isDarkCanvas ? 0.05 : 0.035)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        )
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Pace.live.opacity(0.35), lineWidth: 1))
+        .shadow(color: HubNotesPalette.cardShadow, radius: 14, y: 5)
+    }
+
+    private var liveTranscriptHeader: some View {
+        HStack(spacing: 8) {
+            HubLabel(String(localized: "notes.live"))
+            if !note.lines.isEmpty {
+                Text(verbatim: "\(note.lines.count)")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(HubTheme.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Pace.raised))
+                    .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
+            }
+            Spacer()
+        }
+    }
+
+    private var liveTranscriptFeed: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if note.lines.isEmpty {
+                        liveWaitingState
+                    }
+                    ForEach(note.lines) { line in
+                        let isMe = line.speaker == NoteBuilder.meID
+                        HubLineView(
+                            name: isMe ? String(localized: "notes.me") : String(localized: "notes.others"),
+                            color: HubTheme.speaker(isMe ? 0 : 1),
+                            line: line
+                        )
+                        .id(line.id)
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .onChange(of: note.lines.count) {
+                if let last = note.lines.last {
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        proxy.scrollTo(last.id, anchor: .bottom)
+                    }
                 }
             }
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 20)
+    }
+
+    private var liveWaitingState: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "waveform.badge.mic")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(HubNotesPalette.emerald)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(HubNotesPalette.emerald.opacity(0.12)))
+            Text("notes.live-empty")
+                .font(.system(size: 13.5))
+                .foregroundColor(HubTheme.secondary)
+            Spacer()
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HubTheme.card))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(HubTheme.line, lineWidth: 1))
     }
 }
 
 private struct HubLevel: View {
     let label: String
+    var symbol: String = "waveform"
     let level: Float
     let color: Color
 
+    private var normalized: Double {
+        min(1.0, max(0.0, sqrt(Double(max(0, level))) * 3.0))
+    }
+
+    private var percentage: Int {
+        Int((normalized * 100).rounded())
+    }
+
+    private var isActive: Bool {
+        normalized > 0.06
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
-            Text(label)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(HubTheme.secondary)
-                .frame(width: 80, alignment: .leading)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(isActive ? color : HubTheme.secondary)
+                Text(verbatim: label)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(HubTheme.text)
+                Spacer(minLength: 6)
+                Circle()
+                    .fill(isActive ? color : HubTheme.muted.opacity(0.4))
+                    .frame(width: 5.5, height: 5.5)
+                    .shadow(color: isActive ? color.opacity(0.7) : .clear, radius: 4)
+                Text(verbatim: "\(percentage)%")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(isActive ? color : HubTheme.muted)
+            }
+
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Pace.line2)
-                    Capsule().fill(color)
-                        .frame(width: max(4, geo.size.width * CGFloat(min(1, sqrt(Double(level)) * 3))))
-                        .animation(.easeOut(duration: 0.3), value: level)
+                    Capsule()
+                        .fill(Pace.line2)
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [color.opacity(0.72), color],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: max(6, geo.size.width * CGFloat(normalized)))
+                        .shadow(color: color.opacity(isActive ? 0.55 : 0), radius: 6)
+                        .animation(.spring(response: 0.26, dampingFraction: 0.82), value: level)
                 }
             }
-            .frame(height: 6)
+            .frame(height: 7)
         }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(HubTheme.window.opacity(HubTheme.isDarkCanvas ? 0.55 : 0.72))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isActive ? color.opacity(0.32) : HubTheme.line, lineWidth: 1)
+        )
     }
 }
 
-/// One line of a transcript: who, when, what.
 private struct HubLineView: View {
     let name: String
     let color: Color
     let line: NoteLine
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(Pace.ground)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(color))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(name).font(.system(size: 13, weight: .semibold)).foregroundColor(color)
-                    Text(NoteBuilder.clock(line.start))
-                        .font(.system(size: 12).monospacedDigit())
-                        .foregroundColor(HubTheme.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7, height: 7)
+                    Text(name)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(color)
                 }
-                Text(line.text)
-                    .font(.system(size: 14))
-                    .lineSpacing(3)
-                    .foregroundColor(HubTheme.body)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3.5)
+                .background(Capsule().fill(color.opacity(0.13)))
+                .overlay(Capsule().strokeBorder(color.opacity(0.26), lineWidth: 0.75))
+
+                Text(NoteBuilder.clock(line.start))
+                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                    .foregroundColor(HubTheme.muted)
+
+                Spacer(minLength: 28)
             }
+
+            Text(line.text)
+                .font(.system(size: 14))
+                .lineSpacing(4)
+                .foregroundColor(HubTheme.body)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(HubTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(HubTheme.line, lineWidth: 1)
+        )
     }
 }
 
-// MARK: - A noted call
+private struct HubNoteSectionCard<Content: View>: View {
+    var padding: CGFloat = 20
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            content()
+        }
+        .padding(padding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(HubTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(HubTheme.line, lineWidth: 1)
+        )
+        .shadow(color: HubNotesPalette.cardShadow, radius: 10, y: 3)
+    }
+}
+
+private struct HubNoteTabBar: View {
+    @Binding var tab: Int
+    let lineCount: Int
+    @Namespace private var tabNamespace
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                tabButton(index: 0, title: String(localized: "notes.summary"), symbol: "sparkles", badge: nil)
+                tabButton(
+                    index: 1,
+                    title: String(localized: "notes.transcript"),
+                    symbol: "text.bubble",
+                    badge: lineCount > 0 ? "\(lineCount)" : nil
+                )
+            }
+            .padding(4)
+            .background(Capsule().fill(HubTheme.card))
+            .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 1))
+            .shadow(color: HubNotesPalette.cardShadow, radius: 8, y: 2)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func tabButton(index: Int, title: String, symbol: String, badge: String?) -> some View {
+        let active = tab == index
+        return Button {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                tab = index
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                if let badge {
+                    Text(verbatim: badge)
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(active ? HubTheme.onAccent.opacity(0.85) : HubTheme.muted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule()
+                                .fill(active ? HubTheme.onAccent.opacity(0.16) : Pace.raised)
+                        )
+                }
+            }
+            .foregroundColor(active ? HubTheme.onAccent : HubTheme.secondary)
+            .padding(.horizontal, 16)
+            .frame(height: 30)
+            .background {
+                if active {
+                    Capsule()
+                        .fill(HubTheme.accent)
+                        .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
+                        .matchedGeometryEffect(id: "notesDetailTabCapsule", in: tabNamespace)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct HubSpeakerSharePill: View {
+    let speaker: NoteSpeaker
+    let share: Double?
+    let action: () -> Void
+    @State private var hover = false
+
+    private var tone: Color {
+        HubTheme.speaker(speaker.color)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Text(String(speaker.name.prefix(1)).uppercased())
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(tone))
+
+                Text(speaker.name)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(HubTheme.text)
+
+                if let share {
+                    Text(share.formatted(.percent.precision(.fractionLength(0))))
+                        .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                        .foregroundColor(tone)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(tone.opacity(0.14)))
+                }
+
+                Image(systemName: "pencil")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(tone.opacity(hover ? 0.95 : 0.65))
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 11)
+            .frame(height: 31)
+            .background(Capsule().fill(tone.opacity(hover ? 0.16 : 0.10)))
+            .overlay(Capsule().strokeBorder(tone.opacity(hover ? 0.42 : 0.28), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(String(localized: "notes.rename-speaker"))
+        .onHover { hover = $0 }
+    }
+}
 
 private struct HubNoteDetail: View {
     let note: Note
@@ -364,36 +893,23 @@ private struct HubNoteDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                if note.status == .processing || taker.working.contains(note.id) && note.lines.isEmpty {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text("notes.processing")
-                            .font(.system(size: 13))
-                            .foregroundColor(HubTheme.secondary)
-                    }
-                } else if note.status == .failed {
-                    failed
-                } else {
-                    speakers
-                    Picker("", selection: $tab) {
-                        Text("notes.summary").tag(0)
-                        Text("notes.transcript").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    if tab == 0 { summary } else { transcript }
-                }
+                detailBody
             }
             .padding(.horizontal, 32)
-            .padding(.top, 20)
-            .padding(.bottom, 30)
+            .padding(.top, 22)
+            .padding(.bottom, 34)
             .frame(maxWidth: 980, alignment: .leading)
         }
         .onAppear { title = note.title }
-        .onChange(of: note.id) { title = note.title; tab = 0 }
+        .onChange(of: note.id) {
+            title = note.title
+            tab = 0
+        }
         .onChange(of: note.title) { title = note.title }
-        .alert(String(localized: "notes.rename-speaker"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+        .alert(
+            String(localized: "notes.rename-speaker"),
+            isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+        ) {
             TextField(String(localized: "notes.rename-placeholder"), text: $newName)
             Button(String(localized: "hub.save")) {
                 if let speaker = renaming { taker.rename(note.id, speaker: speaker.id, to: newName) }
@@ -401,7 +917,10 @@ private struct HubNoteDetail: View {
             }
             Button(String(localized: "hub.cancel"), role: .cancel) { renaming = nil }
         }
-        .alert(String(localized: "notes.edit-line"), isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+        .alert(
+            String(localized: "notes.edit-line"),
+            isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })
+        ) {
             TextField("", text: $editText)
             Button(String(localized: "hub.save")) {
                 if let line = editing { taker.edit(note.id, line: line.id, text: editText) }
@@ -417,18 +936,68 @@ private struct HubNoteDetail: View {
         }
     }
 
+    @ViewBuilder private var detailBody: some View {
+        if note.status == .processing || (taker.working.contains(note.id) && note.lines.isEmpty) {
+            processingCard
+        } else if note.status == .failed {
+            failedCard
+        } else {
+            if !note.speakers.isEmpty {
+                speakersBar
+            }
+            HubNoteTabBar(tab: $tab, lineCount: note.lines.count)
+                .padding(.vertical, 2)
+            if tab == 0 {
+                summaryStage
+            } else {
+                transcriptStage
+            }
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 TextField("", text: $title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 24, weight: .bold))
+                    .tracking(-0.5)
+                    .foregroundColor(HubTheme.text)
                     .onSubmit { taker.rename(note.id, title: title) }
-                Text(dateLine)
-                    .font(.system(size: 13).monospacedDigit())
-                    .foregroundColor(HubTheme.secondary)
+
+                HStack(spacing: 8) {
+                    Text(dateSpanText)
+                        .font(.system(size: 12.5).monospacedDigit())
+                        .foregroundColor(HubTheme.secondary)
+
+                    let minutes = max(1, Int((note.duration / 60).rounded()))
+                    Text(String(format: String(localized: "hub.minutes %lld"), minutes))
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundColor(HubTheme.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Pace.raised))
+                        .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
+
+                    if let app = note.app, !app.isEmpty {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(HubNotesPalette.emerald)
+                                .frame(width: 5, height: 5)
+                            Text(app)
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundColor(HubTheme.secondary)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(HubTheme.card))
+                        .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
+                    }
+                }
             }
+
             Spacer(minLength: 0)
+
             if note.status == .ready {
                 Button {
                     NSPasteboard.copyText(taker.markdown(note))
@@ -438,172 +1007,244 @@ private struct HubNoteDetail: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? String(localized: "notes.copied") : String(localized: "notes.copy-markdown"),
-                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(
+                        copied ? String(localized: "notes.copied") : String(localized: "notes.copy-markdown"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                    )
                 }
                 .buttonStyle(HubButtonStyle())
             }
-            Menu {
-                if note.status == .ready {
-                    Button(String(localized: "notes.export")) { taker.export(note) }
-                    Button(String(localized: "notes.summarize-again")) { Task { await taker.summarize(note.id) } }
-                        .disabled(taker.summaryEngine == .off || note.lines.isEmpty)
-                    Button(String(localized: "notes.correct-again")) { Task { await taker.correctAgain(note.id) } }
-                        .disabled(!taker.canCorrect || note.lines.isEmpty || taker.working.contains(note.id))
-                    Divider()
-                }
-                Button(String(localized: "hub.delete"), role: .destructive) { confirmDelete = true }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .frame(width: 34, height: 34)
-            .background(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).fill(Pace.sunk))
-            .overlay(RoundedRectangle(cornerRadius: Pace.rCtrl, style: .continuous).strokeBorder(Pace.line))
+
+            overflowMenu
         }
     }
 
-    private var dateLine: String {
-        var parts = [note.start.formatted(.dateTime.weekday(.wide).day().month(.wide))]
-        let end = note.end ?? Date()
-        parts.append(note.start.formatted(date: .omitted, time: .shortened) + " → " + end.formatted(date: .omitted, time: .shortened))
-        if let app = note.app, !app.isEmpty { parts.append(app) }
-        return parts.joined(separator: " · ")
+    private var overflowMenu: some View {
+        Menu {
+            if note.status == .ready {
+                Button(String(localized: "notes.export")) { taker.export(note) }
+                Button(String(localized: "notes.summarize-again")) { Task { await taker.summarize(note.id) } }
+                    .disabled(taker.summaryEngine == .off || note.lines.isEmpty)
+                Button(String(localized: "notes.correct-again")) { Task { await taker.correctAgain(note.id) } }
+                    .disabled(!taker.canCorrect || note.lines.isEmpty || taker.working.contains(note.id))
+                Divider()
+            }
+            Button(String(localized: "hub.delete"), role: .destructive) { confirmDelete = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(HubTheme.text)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 34, height: 34)
+        .background(Capsule().fill(Pace.sunk))
+        .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 1))
     }
 
-    private var failed: some View {
-        HubCard {
-            Text("notes.failed")
-                .font(.system(size: 14, weight: .semibold))
+    private var dateSpanText: String {
+        let day = note.start.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        let end = note.end ?? Date()
+        let span = note.start.formatted(date: .omitted, time: .shortened) + " → " + end.formatted(date: .omitted, time: .shortened)
+        return day + " · " + span
+    }
+
+    private var processingCard: some View {
+        HubNoteSectionCard {
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("notes.processing")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(HubTheme.secondary)
+            }
+        }
+    }
+
+    private var failedCard: some View {
+        HubNoteSectionCard {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(Pace.fail)
+                Text("notes.failed")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundColor(HubTheme.text)
+            }
             if let error = note.error {
                 Text(error)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12.5))
+                    .lineSpacing(3)
                     .foregroundColor(HubTheme.secondary)
             }
             if taker.hasAudio(note.id) {
-                Button(String(localized: "hub.engine.retry")) { Task { await taker.process(note.id) } }
-                    .buttonStyle(HubButtonStyle(primary: true))
+                Button(String(localized: "hub.engine.retry")) {
+                    Task { await taker.process(note.id) }
+                }
+                .buttonStyle(HubButtonStyle(primary: true))
             }
         }
     }
 
-    private var speakers: some View {
+    private var speakersBar: some View {
         let shares = note.shares
         return HubWrap(spacing: 8) {
             ForEach(note.speakers) { speaker in
-                Button {
+                HubSpeakerSharePill(speaker: speaker, share: shares[speaker.id]) {
                     newName = speaker.name
                     renaming = speaker
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(String(speaker.name.prefix(1)).uppercased())
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(Pace.ground)
-                            .frame(width: 20, height: 20)
-                            .background(Circle().fill(HubTheme.speaker(speaker.color)))
-                        Text(speaker.name + (shares[speaker.id].map { " · " + $0.formatted(.percent.precision(.fractionLength(0))) } ?? ""))
-                            .font(.system(size: 13).monospacedDigit())
-                            .foregroundColor(HubTheme.speaker(speaker.color))
-                        Image(systemName: "pencil")
-                            .font(.system(size: 10))
-                            .foregroundColor(HubTheme.speaker(speaker.color).opacity(0.7))
-                    }
-                    .padding(.leading, 6)
-                    .padding(.trailing, 10)
-                    .frame(height: 30)
-                    .background(Capsule().fill(HubTheme.speaker(speaker.color).opacity(0.12)))
                 }
-                .buttonStyle(.plain)
-                .help(String(localized: "notes.rename-speaker"))
             }
         }
     }
 
-    @ViewBuilder private var summary: some View {
+    @ViewBuilder private var summaryStage: some View {
+        let summaryText = (note.summary?.isEmpty == false) ? note.summary : nil
+        let hasLeftColumn = summaryText != nil || !note.keyPoints.isEmpty
+
         if taker.working.contains(note.id) && note.summary == nil {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text("notes.summarizing")
-                    .font(.system(size: 13))
-                    .foregroundColor(HubTheme.secondary)
-            }
-        } else if note.summary == nil && note.keyPoints.isEmpty && note.todos.isEmpty {
-            HubCard {
-                Text(note.lines.isEmpty ? String(localized: "notes.nothing-heard") : String(localized: "notes.no-summary"))
-                    .font(.system(size: 13))
-                    .foregroundColor(HubTheme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !note.lines.isEmpty {
-                    HubSummaryEnginePicker()
-                    Button(String(localized: "notes.summarize")) { Task { await taker.summarize(note.id) } }
-                        .buttonStyle(HubButtonStyle(primary: true))
-                        .disabled(taker.summaryEngine == .off)
+            HubNoteSectionCard {
+                HStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("notes.summarizing")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(HubTheme.secondary)
                 }
             }
+        } else if !hasLeftColumn && note.todos.isEmpty {
+            HubNoteSectionCard {
+                Text(note.lines.isEmpty ? String(localized: "notes.nothing-heard") : String(localized: "notes.no-summary"))
+                    .font(.system(size: 13.5))
+                    .lineSpacing(4)
+                    .foregroundColor(HubTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !note.lines.isEmpty {
+                    HubSummaryEnginePicker()
+                    Button(String(localized: "notes.summarize")) {
+                        Task { await taker.summarize(note.id) }
+                    }
+                    .buttonStyle(HubButtonStyle(primary: true))
+                    .disabled(taker.summaryEngine == .off)
+                }
+            }
+        } else if !hasLeftColumn {
+            HubTodos(note: note)
         } else {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let text = note.summary, !text.isEmpty {
-                        Text(text)
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let text = summaryText {
+                        summaryProseCard(text)
+                    }
+                    if !note.keyPoints.isEmpty {
+                        keyPointsCard
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !note.todos.isEmpty {
+                    HubTodos(note: note)
+                        .frame(width: 296)
+                }
+            }
+        }
+    }
+
+    private func summaryProseCard(_ text: String) -> some View {
+        HubNoteSectionCard {
+            HStack(spacing: 7) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(HubNotesPalette.emerald)
+                HubLabel(String(localized: "notes.summary"))
+            }
+            Text(text)
+                .font(.system(size: 14.5))
+                .lineSpacing(4.5)
+                .foregroundColor(HubTheme.body)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var keyPointsCard: some View {
+        HubNoteSectionCard {
+            HStack(spacing: 7) {
+                Image(systemName: "list.bullet.indent")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Pace.act)
+                HubLabel(String(localized: "notes.key-points"))
+                Spacer()
+                Text(verbatim: "\(note.keyPoints.count)")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(HubTheme.muted)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Pace.raised))
+            }
+
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(note.keyPoints, id: \.self) { point in
+                    HStack(alignment: .top, spacing: 11) {
+                        Circle()
+                            .fill(Pace.act.opacity(0.85))
+                            .frame(width: 6, height: 6)
+                            .padding(.top, 7)
+                        Text(point)
                             .font(.system(size: 14))
-                            .lineSpacing(4)
+                            .lineSpacing(4.5)
                             .foregroundColor(HubTheme.body)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !note.keyPoints.isEmpty {
-                        HubLabel(String(localized: "notes.key-points"))
-                        VStack(alignment: .leading, spacing: 9) {
-                            ForEach(note.keyPoints, id: \.self) { point in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Text(verbatim: "•").foregroundColor(HubTheme.muted)
-                                    Text(point)
-                                        .font(.system(size: 14))
-                                        .foregroundColor(HubTheme.body)
-                                        .textSelection(.enabled)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !note.todos.isEmpty {
-                    HubTodos(note: note)
-                        .frame(width: 280)
                 }
             }
         }
     }
 
-    private var transcript: some View {
-        LazyVStack(alignment: .leading, spacing: 14) {
+    private var transcriptStage: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
             if note.lines.isEmpty {
-                Text("notes.nothing-heard")
-                    .font(.system(size: 13))
-                    .foregroundColor(HubTheme.secondary)
-            }
-            if !note.lines.isEmpty {
-                Text("notes.transcript-hint")
-                    .font(.system(size: 12))
-                    .foregroundColor(HubTheme.muted)
-            }
-            ForEach(note.lines) { line in
-                let speaker = note.speaker(line.speaker)
-                HubEditableLine(note: note, line: line, name: speaker?.name ?? "?",
-                                color: HubTheme.speaker(speaker?.color ?? 1)) {
-                    editText = line.text
-                    editing = line
+                HubNoteSectionCard {
+                    Text("notes.nothing-heard")
+                        .font(.system(size: 13.5))
+                        .foregroundColor(HubTheme.secondary)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(HubTheme.muted)
+                    Text("notes.transcript-hint")
+                        .font(.system(size: 12))
+                        .foregroundColor(HubTheme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Pace.raised))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pace.line, lineWidth: 1))
+                .padding(.bottom, 2)
+
+                ForEach(note.lines) { line in
+                    let speaker = note.speaker(line.speaker)
+                    HubEditableLine(
+                        note: note,
+                        line: line,
+                        name: speaker?.name ?? "?",
+                        color: HubTheme.speaker(speaker?.color ?? 1)
+                    ) {
+                        editText = line.text
+                        editing = line
+                    }
                 }
             }
         }
     }
 }
 
-/// A line of a noted call, with what can be fixed on it: its words, who said it, or the line itself
-/// (an echo left over). From the line's menu (shown on hover) or a right-click.
 private struct HubEditableLine: View {
     let note: Note
     let line: NoteLine
@@ -615,17 +1256,22 @@ private struct HubEditableLine: View {
 
     var body: some View {
         HubLineView(name: name, color: color, line: line)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
             .overlay(alignment: .topTrailing) {
-                Menu { actions } label: {
+                Menu {
+                    actions
+                } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(HubTheme.secondary)
+                        .frame(width: 26, height: 24)
+                        .background(Capsule().fill(Pace.raised))
+                        .overlay(Capsule().strokeBorder(Pace.line, lineWidth: 0.75))
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .padding(.top, 10)
+                .padding(.trailing, 12)
                 .opacity(hovering ? 1 : 0)
                 .help(String(localized: "notes.edit-line"))
             }
@@ -637,12 +1283,16 @@ private struct HubEditableLine: View {
         Button(String(localized: "notes.edit-line"), action: onEdit)
         Menu(String(localized: "notes.said-by")) {
             ForEach(note.speakers) { other in
-                Button(other.name) { taker.assign(note.id, line: line.id, to: other.id) }
-                    .disabled(other.id == line.speaker)
+                Button(other.name) {
+                    taker.assign(note.id, line: line.id, to: other.id)
+                }
+                .disabled(other.id == line.speaker)
             }
         }
         Divider()
-        Button(String(localized: "notes.delete-line"), role: .destructive) { taker.deleteLine(note.id, line: line.id) }
+        Button(String(localized: "notes.delete-line"), role: .destructive) {
+            taker.deleteLine(note.id, line: line.id)
+        }
     }
 }
 
@@ -650,58 +1300,156 @@ private struct HubTodos: View {
     let note: Note
     @ObservedObject private var taker = NoteTaker.shared
 
+    private var doneCount: Int {
+        note.todos.filter(\.done).count
+    }
+
+    private var allCompleted: Bool {
+        !note.todos.isEmpty && doneCount == note.todos.count
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("notes.todos").font(.system(size: 14, weight: .bold))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: allCompleted ? "checkmark.circle.fill" : "checklist")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(HubNotesPalette.emerald)
+                Text("notes.todos")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(HubTheme.text)
                 Spacer()
-                Text(verbatim: "\(note.todos.filter(\.done).count) / \(note.todos.count)")
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundColor(HubTheme.secondary)
+                Text(verbatim: "\(doneCount) / \(note.todos.count)")
+                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .foregroundColor(allCompleted ? HubNotesPalette.emerald : HubTheme.secondary)
+                    .padding(.horizontal, 8.5)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        Capsule()
+                            .fill(allCompleted ? HubNotesPalette.emerald.opacity(0.14) : Pace.raised)
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(allCompleted ? HubNotesPalette.emerald.opacity(0.32) : Pace.line, lineWidth: 0.75)
+                    )
             }
-            ForEach(note.todos) { todo in
-                Button { taker.toggle(note.id, todo: todo.id) } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(todo.done ? HubTheme.accent : Color.clear)
-                            RoundedRectangle(cornerRadius: 5)
-                                .strokeBorder(todo.done ? Color.clear : Pace.lineCtrl, lineWidth: 1.5)
-                            if todo.done {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 9, weight: .heavy))
-                                    .foregroundColor(HubTheme.onAccent)
-                            }
+            .padding(.bottom, 2)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(note.todos) { todo in
+                    HubTodoRow(todo: todo) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            taker.toggle(note.id, todo: todo.id)
                         }
-                        .frame(width: 16, height: 16)
-                        .padding(.top, 1)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(todo.text)
-                                .font(.system(size: 13))
-                                .strikethrough(todo.done)
-                                .foregroundColor(todo.done ? HubTheme.muted : HubTheme.text)
-                                .fixedSize(horizontal: false, vertical: true)
-                            let extra = [todo.owner, todo.due].compactMap { $0 }.joined(separator: " · ")
-                            if !extra.isEmpty {
-                                Text(extra)
-                                    .font(.system(size: 12))
-                                    .foregroundColor(HubTheme.secondary)
-                            }
-                        }
-                        Spacer(minLength: 0)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous).fill(HubTheme.card))
-        .overlay(RoundedRectangle(cornerRadius: Pace.rCard, style: .continuous).strokeBorder(HubTheme.line))
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(HubTheme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(HubTheme.line, lineWidth: 1)
+        )
+        .shadow(color: HubNotesPalette.cardShadow, radius: 10, y: 3)
     }
 }
 
-/// Who writes the summaries: Claude, Apple Intelligence, or nobody.
+private struct HubTodoRow: View {
+    let todo: NoteTodo
+    let onToggle: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(alignment: .top, spacing: 10) {
+                checkbox
+                    .padding(.top, 1.5)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(todo.text)
+                        .font(.system(size: 13.5, weight: todo.done ? .regular : .medium))
+                        .lineSpacing(3)
+                        .strikethrough(todo.done)
+                        .foregroundColor(todo.done ? HubTheme.muted : HubTheme.text)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    metadataChips
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8.5)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(hover ? Pace.raised : (todo.done ? Pace.raised.opacity(0.42) : Color.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(hover ? Pace.line : Color.clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+
+    private var checkbox: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                .fill(todo.done ? HubNotesPalette.emerald : Color.clear)
+            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                .strokeBorder(
+                    todo.done ? Color.clear : (hover ? HubTheme.text.opacity(0.55) : Pace.lineCtrl),
+                    lineWidth: 1.5
+                )
+            if todo.done {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9.5, weight: .heavy))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(width: 17, height: 17)
+    }
+
+    @ViewBuilder private var metadataChips: some View {
+        let hasOwner = (todo.owner?.isEmpty == false)
+        let hasDue = (todo.due?.isEmpty == false)
+        if hasOwner || hasDue {
+            HStack(spacing: 6) {
+                if let owner = todo.owner, !owner.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 9))
+                        Text(owner)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(HubTheme.secondary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Pace.raised))
+                }
+                if let due = todo.due, !due.isEmpty {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 9))
+                        Text(due)
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundColor(HubTheme.secondary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Pace.raised))
+                }
+            }
+        }
+    }
+}
+
 struct HubSummaryEnginePicker: View {
     @ObservedObject private var taker = NoteTaker.shared
 
