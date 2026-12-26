@@ -77,6 +77,12 @@ enum FlowKeyLogicTests {
             _ = k.keyDown(at: 40); _ = k.keyUp(at: 40.1)
             check("another key between the two taps cancels", k.otherKey() == .cancel)
             check("release when idle does nothing", k.keyUp(at: 41) == .none)
+
+            // Holding Option past holdThreshold, then pressing Control (⌃⌥ chord): aborts cleanly with zero paste.
+            _ = k.keyDown(at: 50)
+            check("chordCancel after holdThreshold cancels instead of pasting", k.chordCancel() == .cancel)
+            check("idle after chordCancel", k.phase == .idle)
+            check("releasing Option after chordCancel does not paste", k.keyUp(at: 50.8) == .none)
         }
 
         print("\nFrequency bands")

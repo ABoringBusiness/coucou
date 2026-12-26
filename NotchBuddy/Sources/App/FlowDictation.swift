@@ -201,6 +201,24 @@ enum FlowKey: String, CaseIterable, Identifiable {
         }
     }
 
+    func hasOtherModifiers(_ flags: NSEvent.ModifierFlags) -> Bool {
+        let mods = flags.intersection([.command, .control, .option, .shift])
+        switch self {
+        case .option, .leftOption, .rightOption:
+            return !mods.subtracting([.option]).isEmpty || flags.contains(.function)
+        case .control, .leftControl, .rightControl:
+            return !mods.subtracting([.control]).isEmpty || flags.contains(.function)
+        case .command, .leftCommand, .rightCommand:
+            return !mods.subtracting([.command]).isEmpty || flags.contains(.function)
+        case .shift, .leftShift, .rightShift:
+            return !mods.subtracting([.shift]).isEmpty || flags.contains(.function)
+        case .fn:
+            return !mods.isEmpty
+        case .custom:
+            return false
+        }
+    }
+
     var symbol: String {
         switch self {
         case .option:        return "⌥"
@@ -415,6 +433,7 @@ final class FlowDictation: ObservableObject {
     private var tapKeyDownAt: Double?
     private var tapKeyChorded = false
     private var lastCleanTapKeyUpAt: Double = 0
+    private var holdKeyChordDisqualified = false
 
     private func resetTapKeyState() {
         tapKeyDownAt = nil
@@ -634,6 +653,26 @@ final class FlowDictation: ObservableObject {
 
     private func handle(type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags, characters: String?, isRepeat: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
+        if type == .flagsChanged {
+            if tapKeyDownAt != nil, tapKey.hasOtherModifiers(flags) {
+                tapKeyChorded = true
+            }
+            if key != .custom {
+                if key.hasOtherModifiers(flags) {
+                    if key.isDown(flags) {
+                        holdKeyChordDisqualified = true
+                    }
+                    lastCleanTapKeyUpAt = 0
+                    if logic.phase != .idle && logic.phase != .locked {
+                        apply(logic.chordCancel())
+                    } else if current != nil && logic.phase != .locked {
+                        abort()
+                    }
+                } else if !key.isDown(flags) {
+                    holdKeyChordDisqualified = false
+                }
+            }
+        }
         switch type {
         case .keyDown:
             if matchesCustomHoldDown(keyCode: keyCode, flags: flags) {
@@ -653,19 +692,33 @@ final class FlowDictation: ObservableObject {
             }
         case .flagsChanged where key.matchesKeyCode(keyCode):
             resetTapKeyState()
-            apply(key.isDown(flags) ? logic.keyDown(at: now) : logic.keyUp(at: now))
+            if key.isDown(flags) {
+                if key.hasOtherModifiers(flags) || holdKeyChordDisqualified {
+                    holdKeyChordDisqualified = true
+                    apply(logic.chordCancel())
+                } else {
+                    apply(logic.keyDown(at: now))
+                }
+            } else {
+                if !key.hasOtherModifiers(flags) {
+                    holdKeyChordDisqualified = false
+                }
+                apply(logic.keyUp(at: now))
+            }
         case .flagsChanged where tapKey != .off && tapKey.matchesKeyCode(keyCode):
             handleSecondaryTapKey(flags: flags, now: now)
         default:
-            if type == .flagsChanged, tapKeyDownAt != nil, tapKey.hasOtherModifiers(flags) {
-                tapKeyChorded = true
-            }
+            break
         }
     }
 
     private func handleSecondaryTapKey(flags: NSEvent.ModifierFlags, now: Double) {
         if tapKey.isDown(flags) {
             if logic.phase == .locked {
+                if tapKey.hasOtherModifiers(flags) {
+                    tapKeyChorded = true
+                    return
+                }
                 resetTapKeyState()
                 finishFromPill()
                 return
@@ -947,9 +1000,17 @@ final class FlowDictation: ObservableObject {
         pill.rest()
     }
 
-    private func cancelAll() {
+    func cancelAll() {
+        holdKeyChordDisqualified = false
+        resetTapKeyState()
         logic.reset()
         abort()
+    }
+
+    func cancelFromDesktopBridge(reason: String?) {
+        if reason == "chord" || logic.phase != .locked {
+            cancelAll()
+        }
     }
 }
 

@@ -501,7 +501,27 @@ final class HeyApexHudSync: ObservableObject {
         }
     }
 
+    private func consumeDesktopActionIfNeeded() {
+        guard let data = try? Data(contentsOf: Self.actionRequestURL),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let action = json["action"] as? String else {
+            return
+        }
+        guard action == "cancelDictation" else {
+            return
+        }
+        try? FileManager.default.removeItem(at: Self.actionRequestURL)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let ts = (json["ts"] as? NSNumber)?.int64Value ?? (json["atMs"] as? NSNumber)?.int64Value,
+           abs(nowMs - ts) > 15_000 {
+            return
+        }
+        let reason = json["reason"] as? String
+        FlowDictation.shared.cancelFromDesktopBridge(reason: reason)
+    }
+
     func reloadPillBridge() {
+        consumeDesktopActionIfNeeded()
         guard let data = try? Data(contentsOf: Self.pillBridgeURL),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             return

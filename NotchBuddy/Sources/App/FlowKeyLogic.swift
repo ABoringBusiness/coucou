@@ -77,6 +77,11 @@ struct FlowKeyLogic: Equatable {
         }
     }
 
+    /// A modifier chord (such as ⌃⌥) claimed the gesture: abort any pending tap or active hold with zero paste.
+    mutating func chordCancel() -> Action {
+        otherKey()
+    }
+
     mutating func escape() -> Action {
         guard phase != .idle else { return .none }
         phase = .idle
